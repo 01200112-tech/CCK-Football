@@ -1,5 +1,5 @@
 // =========================================================
-// engine/physics3d.js（完全版・弾丸シュート＆レーザーパス調整済み）
+// engine/physics3d.js（ゴール拡大・激曲がりカーブ・完全版）
 // =========================================================
 
 window.PITCH_CONST = {
@@ -7,19 +7,19 @@ window.PITCH_CONST = {
   H: 68.0,
   HALF_W: 52.5,
   HALF_H: 34.0,
-  GOAL_W: 7.32,
-  GOAL_H: 2.44,
+  GOAL_W: 10.5,      // 7.32 → 10.5 に拡大！
+  GOAL_H: 3.2,       // 2.44 → 3.2 に拡大！
   GOAL_DEPTH: 2.2,
   BALL_R: 0.22
 };
 
 window.PHYSICS_CONST = {
-  GRAVITY: 9.81 * 1.35,  // 伸びのある放物線
-  AIR_DRAG: 0.012,       // ★大幅軽減！弾丸シュートが失速せず突き刺さる
-  MAGNUS_COEFF: 0.42,    // ★カーブ＆ドライブが気持ちよく曲がる
+  GRAVITY: 9.81 * 1.35,
+  AIR_DRAG: 0.012,
+  MAGNUS_COEFF: 0.95, // ギュンッと曲がる！
   GRASS_BOUNCE: 0.58,
   GRASS_FRICTION: 0.84,
-  ROLL_DRAG: 0.68,       // ★グラウンダーパスがスーッと伸びる
+  ROLL_DRAG: 0.68,
   SPIN_DECAY_AIR: 0.35,
   SPIN_DECAY_GRASS: 2.0,
   POST_BOUNCE: 0.78
@@ -70,7 +70,7 @@ window.PhysicsEngine = {
       return;
     }
 
-    // 1. 空気抵抗（伸びのあるリアルな減速）
+    // 1. 空気抵抗
     const speed = Math.hypot(ball.vx, ball.vy, ball.vz);
     if (speed > 0.01) {
       const drag = C.AIR_DRAG * speed * dt;
@@ -80,7 +80,7 @@ window.PhysicsEngine = {
       ball.vz *= factor;
     }
 
-    // 2. マグヌス効果（スピンによるカーブ・ドライブ変化）
+    // 2. マグヌス効果（スピンによるカーブ・ドライブ）
     const inAir = ball.y > P.BALL_R + 0.03;
     if (inAir && speed > 1.0) {
       const magnusX = (-ball.vz * ball.spinY) * C.MAGNUS_COEFF * dt;
