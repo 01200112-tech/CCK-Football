@@ -1,12 +1,12 @@
 // =========================================================
-// engine/physics3d.js（カーブ暴走修正・ゴール拡大・完全版）
+// engine/physics3d.js（コート1.2倍拡大・カーブ修正・ゴール拡大・完全版）
 // =========================================================
 
 window.PITCH_CONST = {
-  W: 105.0,
-  H: 68.0,
-  HALF_W: 52.5,
-  HALF_H: 34.0,
+  W: 126.0,          // ★105.0 × 1.2 = 126.0
+  H: 81.6,           // ★68.0 × 1.2 = 81.6
+  HALF_W: 63.0,      // ★126.0 / 2
+  HALF_H: 40.8,      // ★81.6 / 2
   GOAL_W: 10.5,      // 拡大ゴール幅
   GOAL_H: 3.2,       // 拡大ゴール高さ
   GOAL_DEPTH: 2.2,
@@ -16,7 +16,7 @@ window.PITCH_CONST = {
 window.PHYSICS_CONST = {
   GRAVITY: 9.81 * 1.35,
   AIR_DRAG: 0.012,
-  MAGNUS_COEFF: 0.28, // ★暴走していた 0.95 から適正値 0.28 に修正！
+  MAGNUS_COEFF: 0.28, // 暴走修正済みの適正値
   GRASS_BOUNCE: 0.58,
   GRASS_FRICTION: 0.84,
   ROLL_DRAG: 0.68,
@@ -83,7 +83,7 @@ window.PhysicsEngine = {
     // 2. マグヌス効果（綺麗に曲がって枠内に収まるように上限付き）
     const inAir = ball.y > P.BALL_R + 0.03;
     if (inAir && speed > 1.0) {
-      const effSpeed = Math.min(36, speed); // 爆速でも横へ吹き飛ばない
+      const effSpeed = Math.min(36, speed);
       const nx = ball.vx / speed;
       const nz = ball.vz / speed;
       const magnusForce = ball.spinY * effSpeed * C.MAGNUS_COEFF * dt;
