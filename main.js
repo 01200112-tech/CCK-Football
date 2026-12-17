@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（パス先読み・神スルーパス・スライディング調整版）
+// main.js（ゴール拡大対応・激曲がりカーブ＆爆速シュート完全版）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -390,7 +390,6 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
-  // 先読み（偏差）パス＋神スルーパス
   doPlayerPass(p, isThrough, isFly = false) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
@@ -416,17 +415,15 @@ const GameApp = {
       passSpeed = isFly ? Math.min(42, 29 + rawDist * 0.35) : Math.min(44, 30 + rawDist * 0.42);
       const leadTime = Math.min(0.65, rawDist / Math.max(10, passSpeed));
 
-      // 味方の現在の移動方向を先読み！
       targetX = bestMate.x + bestMate.vx * leadTime;
       targetZ = bestMate.z + bestMate.vz * leadTime;
 
       if (isThrough) {
-        // スルーパスはさらにゴール方向（＋進行方向）のスペースへ出す
         targetX += Math.max(4.5, (dirX > 0 ? 9.0 : 5.5));
         targetZ += dirZ * 3.0;
-        bestMate.receiveTimer = 1.1; // 受け手が全力スプリントして裏で受ける
+        bestMate.receiveTimer = 1.1;
       } else {
-        bestMate.receiveTimer = 0.85; // 受け手がボールに寄ってビタ止め
+        bestMate.receiveTimer = 0.85;
       }
     } else {
       passSpeed = isFly ? 34 : 36;
@@ -450,27 +447,27 @@ const GameApp = {
     const P = window.PITCH_CONST;
     const inp = this.getInputDir();
     const goalX = P.HALF_W;
+
     let targetZ = 0;
-    if (inp.z < -0.2) targetZ = -3.1;
-    else if (inp.z > 0.2) targetZ = 3.1;
-    else targetZ = p.z >= 0 ? -2.8 : 2.8;
+    if (inp.z < -0.2) targetZ = -4.2;
+    else if (inp.z > 0.2) targetZ = 4.2;
+    else targetZ = p.z >= 0 ? -3.8 : 3.8;
 
     const curve = isCurve
-      ? (p.z >= 0 ? -1.45 : 1.45)
-      : (Math.abs(p.z) > 6 ? (p.z > 0 ? -0.68 : 0.68) : 0);
+      ? (p.z >= 0 ? -2.8 : 2.8)
+      : (Math.abs(p.z) > 6 ? (p.z > 0 ? -0.95 : 0.95) : 0);
 
     const baseKick = p.phys ? p.phys.kickSpeed : 38;
     window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
-      speed: isCurve ? baseKick * 1.18 : baseKick * 1.32,
-      loftY: isCurve ? 3.2 : (2.2 + Math.random() * 1.4),
+      speed: isCurve ? baseKick * 1.45 : baseKick * 1.65,
+      loftY: isCurve ? 3.8 : (2.4 + Math.random() * 1.2),
       curve,
-      topSpin: isCurve ? 0.9 : 0.55
+      topSpin: isCurve ? 1.35 : 0.7
     });
     if (isCurve) window.MatchHUD.showBanner('CURVE SHOT!', 0.7, '#f87171');
     if (window.SoundFX) window.SoundFX.playKick(1.0);
   },
 
-  // スライディング弱体化（初速ダウン＆クールダウン追加）
   doPlayerSlide(p) {
     if (p.slideTimer > 0 || (p.slideCooldown && p.slideCooldown > 0)) return;
     const inp = this.getInputDir();
