@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（ゴール拡大対応・激曲がりカーブ＆爆速シュート完全版）
+// main.js（守備時の自動カーソル・激曲がりカーブ・爆速シュート完全版）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -27,6 +27,7 @@ const GameApp = {
   goalPauseTimer: 0,
   lastFrameTime: 0,
   elapsedSec: 0,
+  autoSwitchTimer: 0,
 
   keys: {},
   touchVec: { x: 0, z: 0, active: false },
@@ -362,6 +363,7 @@ const GameApp = {
     this.ball.spinZ = 0;
     this.ball.inGoalNet = false;
     this.ball.kickIgnoreTimer = 0;
+    this.autoSwitchTimer = 0;
 
     const striker = kickoffTeam === 'home'
       ? (this.homePlayers.find(p => p.role === 'cf') || this.homePlayers[this.homePlayers.length - 1])
@@ -440,6 +442,7 @@ const GameApp = {
 
     if (bestMate) {
       this.activePlayer = bestMate;
+      this.autoSwitchTimer = 0.65; // パス直後は受け手からカーソルが勝手に飛ばないように保護
     }
   },
 
@@ -483,6 +486,29 @@ const GameApp = {
     const candidates = this.homePlayers.filter(p => p.role !== 'gk');
     const closest = window.AITactics.getClosestPlayer(candidates, this.ball.x, this.ball.z);
     if (closest) this.activePlayer = closest;
+  },
+
+  // 守備時の自動カーソル切り替え（近い味方がいれば自動で切り替える）
+  updateAutoCursor(dt) {
+    if (this.autoSwitchTimer > 0) {
+      this.autoSwitchTimer = Math.max(0, this.autoSwitchTimer - dt);
+      return;
+    }
+
+    // 自チームがボールを持っている時は切り替えない
+    if (this.ball.owner && this.ball.owner.team === 'home') return;
+
+    const candidates = this.homePlayers.filter(p => p.role !== 'gk');
+    const closest = window.AITactics.getClosestPlayer(candidates, this.ball.x, this.ball.z);
+    if (!closest || closest === this.activePlayer) return;
+
+    // 今の操作選手より2.0m以上近い選手がいれば自動で切替（チカチカ防止）
+    const curDist = this.activePlayer ? Math.hypot(this.activePlayer.x - this.ball.x, this.activePlayer.z - this.ball.z) : Infinity;
+    const newDist = Math.hypot(closest.x - this.ball.x, closest.z - this.ball.z);
+    if (newDist + 2.0 < curDist) {
+      this.activePlayer = closest;
+      this.autoSwitchTimer = 0.25;
+    }
   },
 
   updateBallAttachment() {
@@ -561,6 +587,9 @@ const GameApp = {
           window.GameMenu.showResult(this.scoreHome, this.scoreAway);
         }
       }
+
+      // 守備時の自動カーソル切り替え
+      this.updateAutoCursor(dt);
 
       if (this.activePlayer) {
         const inp = this.getInputDir();
