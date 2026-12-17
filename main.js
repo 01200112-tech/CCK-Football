@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（守備時の自動カーソル・コントロールカーブ修正・完全版）
+// main.js（移動速度0.8倍・1.2倍コート対応・自動カーソル・完全版）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -293,14 +293,22 @@ const GameApp = {
       ? window.PLAYER_UTILS.getDefaultTeam('away')
       : [];
 
+    const SPEED_SCALE = 0.8;  // ★全選手の移動速度を 0.8倍 に！
+    const PITCH_SCALE = 1.2;  // ★コート1.2倍拡大に合わせてフォーメーション配置も広げる！
+
     const createPlayerObj = (slot, idx, team, roster) => {
       const data = roster[idx] || {};
       const isHome = team === 'home';
-      const baseX = isHome ? slot.x : -slot.x;
-      const baseZ = isHome ? slot.z : -slot.z;
-      const phys = (window.PLAYER_UTILS && data.id)
+      const baseX = (isHome ? slot.x : -slot.x) * PITCH_SCALE;
+      const baseZ = (isHome ? slot.z : -slot.z) * PITCH_SCALE;
+      const rawPhys = (window.PLAYER_UTILS && data.id)
         ? window.PLAYER_UTILS.computePhysics(data)
         : { maxSpeed: isHome ? 9.6 : 9.8, accelRate: 13.5, kickSpeed: 38.0, curlPower: 1.25, bodyStrength: 1.0 };
+
+      const phys = {
+        ...rawPhys,
+        maxSpeed: rawPhys.maxSpeed * SPEED_SCALE
+      };
 
       return {
         id: data.id || `${team}_${idx}`,
@@ -405,7 +413,7 @@ const GameApp = {
       const dx = m.x - p.x;
       const dz = m.z - p.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 2.0 || dist > 55) continue;
+      if (dist < 2.0 || dist > 66) continue;
       const dot = (dx * dirX + dz * dirZ) / dist;
       const score = dot * 2.2 - dist * 0.022;
       if (score > bestScore) { bestScore = score; bestMate = m; }
@@ -414,7 +422,7 @@ const GameApp = {
     let targetX, targetZ, passSpeed;
     if (bestMate) {
       const rawDist = Math.hypot(bestMate.x - p.x, bestMate.z - p.z);
-      passSpeed = isFly ? Math.min(42, 29 + rawDist * 0.35) : Math.min(44, 30 + rawDist * 0.42);
+      passSpeed = isFly ? Math.min(44, 29 + rawDist * 0.35) : Math.min(46, 30 + rawDist * 0.42);
       const leadTime = Math.min(0.65, rawDist / Math.max(10, passSpeed));
 
       targetX = bestMate.x + bestMate.vx * leadTime;
@@ -487,8 +495,8 @@ const GameApp = {
     const dirZ = inp.moving ? inp.z : p.facingZ;
     p.slideTimer = 0.36;
     p.slideCooldown = 1.25;
-    p.slideVx = dirX * 13.5;
-    p.slideVz = dirZ * 13.5;
+    p.slideVx = dirX * 10.8; // 0.8倍
+    p.slideVz = dirZ * 10.8;
   },
 
   switchCursorToClosest() {
@@ -602,7 +610,7 @@ const GameApp = {
         if (isDash) this.activePlayer.stamina = Math.max(0, this.activePlayer.stamina - dt * 0.22);
         else this.activePlayer.stamina = Math.min(1, this.activePlayer.stamina + dt * 0.14);
 
-        const maxSpd = this.activePlayer.phys ? this.activePlayer.phys.maxSpeed : 9.6;
+        const maxSpd = this.activePlayer.phys ? this.activePlayer.phys.maxSpeed : 7.68;
         const speedMult = isDash ? 1.22 : 0.96;
         window.AITactics.steerPlayer(
           this.activePlayer,
