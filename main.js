@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（守備時の自動カーソル・激曲がりカーブ・爆速シュート完全版）
+// main.js（守備時の自動カーソル・コントロールカーブ修正・完全版）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -442,7 +442,7 @@ const GameApp = {
 
     if (bestMate) {
       this.activePlayer = bestMate;
-      this.autoSwitchTimer = 0.65; // パス直後は受け手からカーソルが勝手に飛ばないように保護
+      this.autoSwitchTimer = 0.65;
     }
   },
 
@@ -452,20 +452,29 @@ const GameApp = {
     const goalX = P.HALF_W;
 
     let targetZ = 0;
-    if (inp.z < -0.2) targetZ = -4.2;
-    else if (inp.z > 0.2) targetZ = 4.2;
-    else targetZ = p.z >= 0 ? -3.8 : 3.8;
+    if (inp.z < -0.2) targetZ = -3.8;
+    else if (inp.z > 0.2) targetZ = 3.8;
+    else targetZ = p.z >= 0 ? -3.4 : 3.4;
 
-    const curve = isCurve
-      ? (p.z >= 0 ? -2.8 : 2.8)
-      : (Math.abs(p.z) > 6 ? (p.z > 0 ? -0.95 : 0.95) : 0);
+    let curve = 0;
+    if (isCurve) {
+      if (p.z >= 0) {
+        targetZ = 1.8;
+        curve = -0.95;
+      } else {
+        targetZ = -1.8;
+        curve = 0.95;
+      }
+    } else if (Math.abs(p.z) > 6) {
+      curve = p.z > 0 ? -0.35 : 0.35;
+    }
 
     const baseKick = p.phys ? p.phys.kickSpeed : 38;
     window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
-      speed: isCurve ? baseKick * 1.45 : baseKick * 1.65,
-      loftY: isCurve ? 3.8 : (2.4 + Math.random() * 1.2),
+      speed: isCurve ? baseKick * 1.42 : baseKick * 1.65,
+      loftY: isCurve ? 3.5 : (2.4 + Math.random() * 1.2),
       curve,
-      topSpin: isCurve ? 1.35 : 0.7
+      topSpin: isCurve ? 1.15 : 0.7
     });
     if (isCurve) window.MatchHUD.showBanner('CURVE SHOT!', 0.7, '#f87171');
     if (window.SoundFX) window.SoundFX.playKick(1.0);
@@ -488,21 +497,18 @@ const GameApp = {
     if (closest) this.activePlayer = closest;
   },
 
-  // 守備時の自動カーソル切り替え（近い味方がいれば自動で切り替える）
   updateAutoCursor(dt) {
     if (this.autoSwitchTimer > 0) {
       this.autoSwitchTimer = Math.max(0, this.autoSwitchTimer - dt);
       return;
     }
 
-    // 自チームがボールを持っている時は切り替えない
     if (this.ball.owner && this.ball.owner.team === 'home') return;
 
     const candidates = this.homePlayers.filter(p => p.role !== 'gk');
     const closest = window.AITactics.getClosestPlayer(candidates, this.ball.x, this.ball.z);
     if (!closest || closest === this.activePlayer) return;
 
-    // 今の操作選手より2.0m以上近い選手がいれば自動で切替（チカチカ防止）
     const curDist = this.activePlayer ? Math.hypot(this.activePlayer.x - this.ball.x, this.activePlayer.z - this.ball.z) : Infinity;
     const newDist = Math.hypot(closest.x - this.ball.x, closest.z - this.ball.z);
     if (newDist + 2.0 < curDist) {
@@ -588,7 +594,6 @@ const GameApp = {
         }
       }
 
-      // 守備時の自動カーソル切り替え
       this.updateAutoCursor(dt);
 
       if (this.activePlayer) {
