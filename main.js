@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（大型アプデv2完全版：ゲージ2倍・ヘディング・パス先マーク・マッチアップ超強化）
+// main.js（大型アプデv3完全版：マッチアップ速度0.75倍・ヘディング大幅強化・スライド成功あと隙ゼロ）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -18,7 +18,7 @@ const GameApp = {
   awayPlayers: [],
   allPlayers: [],
   activePlayer: null,
-  passTargetPlayer: null, // ★足元に丸いマークを出す受け手
+  passTargetPlayer: null,
   ball: { x: 0, y: 0.22, z: 0, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0, owner: null, inGoalNet: false, kickIgnoreTimer: 0, lastKicker: null },
 
   scoreHome: 0,
@@ -36,7 +36,6 @@ const GameApp = {
   touchMatchUp: false,
   lastControlMode: null,
 
-  // 溜めゲージ状態（時間は従来の2倍！）
   chargeState: {
     active: false,
     type: null,
@@ -170,7 +169,6 @@ const GameApp = {
       stickZone.addEventListener('pointercancel', (e) => { if (e.pointerId === stickId) resetStick(); });
     }
 
-    // PASS（0.96秒）
     const btnPass = document.getElementById('btn-pass');
     if (btnPass) {
       btnPass.addEventListener('pointerdown', (e) => {
@@ -199,7 +197,6 @@ const GameApp = {
       btnPass.addEventListener('pointercancel', () => { btnPass.classList.remove('pressed'); this.resetCharge(); });
     }
 
-    // THRU（0.96秒） / MATCH-UP
     const btnThru = document.getElementById('btn-through');
     if (btnThru) {
       btnThru.addEventListener('pointerdown', (e) => {
@@ -233,7 +230,6 @@ const GameApp = {
       btnThru.addEventListener('pointerleave', () => { this.touchMatchUp = false; });
     }
 
-    // SHOOT（1.70秒） / ★ヘディングシュート / SLIDE
     const btnShoot = document.getElementById('btn-shoot');
     if (btnShoot) {
       btnShoot.addEventListener('pointerdown', (e) => {
@@ -264,7 +260,6 @@ const GameApp = {
       btnShoot.addEventListener('pointercancel', () => { btnShoot.classList.remove('pressed'); this.resetCharge(); });
     }
 
-    // DASH
     const btnDash = document.getElementById('btn-dash');
     if (btnDash) {
       btnDash.addEventListener('pointerdown', (e) => {
@@ -377,15 +372,15 @@ const GameApp = {
     }
   },
 
-  // ★ヘディング可能判定
+  // ★ヘディング可能判定（高さ＆距離を大幅に緩めて出しやすく！）
   canDoHeader(p) {
     if (!p || this.ball.owner || this.ball.inGoalNet) return false;
-    if (this.ball.y < 0.9 || this.ball.y > 3.1) return false;
+    if (this.ball.y < 0.65 || this.ball.y > 3.5) return false;
     const dist = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
-    return dist < 3.6;
+    return dist < 4.8;
   },
 
-  // ★ヘディングシュート実行
+  // ★ヘディングシュート実行（少し離れていても踏み込んで合わせる！）
   doHeaderShoot(p) {
     const P = window.PITCH_CONST;
     const inp = this.getInputDir();
@@ -396,17 +391,25 @@ const GameApp = {
     else if (inp.z > 0.2) targetZ = halfGW * 0.65;
     else targetZ = p.z >= 0 ? -halfGW * 0.55 : halfGW * 0.55;
 
+    // ボールの方へ少し踏み込む
+    const dx = this.ball.x - p.x;
+    const dz = this.ball.z - p.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0.5 && dist < 4.8) {
+      p.x += (dx / dist) * Math.min(1.4, dist * 0.45);
+      p.z += (dz / dist) * Math.min(1.4, dist * 0.45);
+    }
+
     p.headerTimer = 0.35;
     window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
       speed: 44,
-      loftY: -1.8, // 叩きつけるような強いヘディング
+      loftY: -1.8,
       topSpin: 1.4
     });
     window.MatchHUD.showBanner('HEADER!!', 0.9, '#38bdf8');
     if (window.SoundFX) window.SoundFX.playKick(1.0);
   },
 
-  // ★パス先の味方を探す共通関数（丸いマーク表示にも使う）
   findBestPassTarget(p) {
     if (!p) return null;
     const inp = this.getInputDir();
@@ -521,6 +524,7 @@ const GameApp = {
         slideTimer: 0,
         slideCooldown: 0,
         slideRecoveryTimer: 0,
+        slideWonBall: false,
         stealCooldown: 0,
         slideVx: 0,
         slideVz: 0,
@@ -549,6 +553,7 @@ const GameApp = {
       p.slideTimer = 0;
       p.slideCooldown = 0;
       p.slideRecoveryTimer = 0;
+      p.slideWonBall = false;
       p.stealCooldown = 0;
       p.headerTimer = 0;
       p.receiveTimer = 0;
@@ -600,7 +605,6 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
-  // ★フライパス精度を大幅改善（着弾点にピッタリ届くように滞空時間と速度を計算）
   doPlayerPass(p, isThrough, isFly = false, power = 0.5) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
@@ -614,8 +618,8 @@ const GameApp = {
       const rawDist = Math.hypot(bestMate.x - p.x, bestMate.z - p.z);
       if (isFly) {
         const g = (window.PHYSICS_CONST && window.PHYSICS_CONST.GRAVITY) ? window.PHYSICS_CONST.GRAVITY : 13.2;
-        loftY = 5.0 + pw * 6.5; // 溜めるほど高く浮く
-        const flightTime = Math.max(0.35, (2 * loftY) / g); // 物理的な滞空時間
+        loftY = 5.0 + pw * 6.5;
+        const flightTime = Math.max(0.35, (2 * loftY) / g);
         targetX = bestMate.x + bestMate.vx * flightTime * 0.7;
         targetZ = bestMate.z + bestMate.vz * flightTime * 0.7;
         const exactDist = Math.hypot(targetX - p.x, targetZ - p.z);
@@ -697,14 +701,14 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playKick(0.8 + pw * 0.25);
   },
 
-  // ★スライディング強化（スピード＆飛距離大幅UP、あと隙はai_tactics側で+1秒）
   doPlayerSlide(p) {
     if (p.slideTimer > 0 || p.slideRecoveryTimer > 0 || (p.slideCooldown && p.slideCooldown > 0)) return;
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
     const dirZ = inp.moving ? inp.z : p.facingZ;
     p.slideTimer = 0.44;
-    p.slideCooldown = 2.25; // クールダウン+1秒
+    p.slideCooldown = 2.25;
+    p.slideWonBall = false;
     p.slideVx = dirX * 15.5;
     p.slideVz = dirZ * 15.5;
   },
@@ -826,7 +830,6 @@ const GameApp = {
       this.updateAutoCursor(dt);
       this.updateActionButtonLabels();
 
-      // ★パス溜め中はターゲットの足元に丸いマークを表示
       if (this.activePlayer && this.chargeState.active && ['pass', 'through', 'fly'].includes(this.chargeState.type)) {
         this.passTargetPlayer = this.findBestPassTarget(this.activePlayer);
       } else if (this.ball.owner) {
@@ -854,7 +857,7 @@ const GameApp = {
           targetVx = this.activePlayer.vx * decel;
           targetVz = this.activePlayer.vz * decel;
         } else if (this.activePlayer.isMatchUp) {
-          // ★マッチアップ超強化：相手とゴールの間にピタッと張り付き＋自動奪取！
+          // ★マッチアップ：守備力はそのまま、移動速度だけ0.75倍に調整！
           const bx = this.ball.x - this.activePlayer.x;
           const bz = this.ball.z - this.activePlayer.z;
           const bDist = Math.hypot(bx, bz);
@@ -862,19 +865,17 @@ const GameApp = {
             this.activePlayer.facingX = bx / bDist;
             this.activePlayer.facingZ = bz / bDist;
           }
-          // ボールの少し自陣側（シュート・パスコース上）へ強力に自動追従
           const coverX = this.ball.x - 1.5 - this.activePlayer.x;
           const coverZ = this.ball.z - this.activePlayer.z;
           const cDist = Math.max(0.1, Math.hypot(coverX, coverZ));
           const assistVx = (coverX / cDist) * maxSpd * 0.85;
           const assistVz = (coverZ / cDist) * maxSpd * 0.85;
-          targetVx = inp.x * maxSpd * 0.88 + assistVx;
-          targetVz = inp.z * maxSpd * 0.88 + assistVz;
+          targetVx = (inp.x * maxSpd * 0.88 + assistVx) * 0.75;
+          targetVz = (inp.z * maxSpd * 0.88 + assistVz) * 0.75;
 
-          // ドリブラーに近づいたら自動でボールを刈り取る（即奪い返し防止付き）
           if (this.ball.owner && this.ball.owner.team === 'away' && bDist < 2.8) {
             const prevOwner = this.ball.owner;
-            prevOwner.stealCooldown = 1.1; // 奪われたCPUは1.1秒間奪い返せない
+            prevOwner.stealCooldown = 1.1;
             this.ball.owner = this.activePlayer;
             this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
           }
