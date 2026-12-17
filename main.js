@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（大型アプデ完全版：ゲージ溜め・守備マッチアップ・GK操作・パス範囲拡大）
+// main.js（大型アプデv2完全版：ゲージ2倍・ヘディング・パス先マーク・マッチアップ強化）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -18,6 +18,7 @@ const GameApp = {
   awayPlayers: [],
   allPlayers: [],
   activePlayer: null,
+  passTargetPlayer: null, // ★足元に丸いマークを出す受け手
   ball: { x: 0, y: 0.22, z: 0, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0, owner: null, inGoalNet: false, kickIgnoreTimer: 0, lastKicker: null },
 
   scoreHome: 0,
@@ -33,20 +34,19 @@ const GameApp = {
   touchVec: { x: 0, z: 0, active: false },
   touchDash: false,
   touchMatchUp: false,
-  lastControlMode: null, // 'atk' | 'def'
+  lastControlMode: null,
 
-  // 溜めゲージ状態
+  // 溜めゲージ状態（時間は従来の2倍！）
   chargeState: {
     active: false,
-    type: null,      // 'pass' | 'through' | 'shoot'
-    power: 0,        // 0.0 〜 1.0
-    duration: 0.45,  // 最大溜め時間(秒)
+    type: null,
+    power: 0,
+    duration: 0.96,
     startY: 0,
     pointerId: null
   },
 
   init() {
-    // ゴールサイズをさらに1.2倍に拡大（10.5x3.2 -> 12.6x3.84）
     if (window.PITCH_CONST && !window.PITCH_CONST._goalScaled12) {
       window.PITCH_CONST.GOAL_W *= 1.2;
       window.PITCH_CONST.GOAL_H *= 1.2;
@@ -79,7 +79,6 @@ const GameApp = {
     if (el) el.classList.toggle('active', show);
   },
 
-  // 攻撃／守備の4ボタンラベルを自動切り替え
   updateActionButtonLabels() {
     const hasHomeBall = Boolean(this.ball.owner && this.ball.owner.team === 'home');
     const mode = hasHomeBall ? 'atk' : 'def';
@@ -171,7 +170,7 @@ const GameApp = {
       stickZone.addEventListener('pointercancel', (e) => { if (e.pointerId === stickId) resetStick(); });
     }
 
-    // PASS（攻撃：溜めパス / ↑フリックで溜めフライパス） / SWITCH（守備：カーソル切替）
+    // PASS（0.96秒）
     const btnPass = document.getElementById('btn-pass');
     if (btnPass) {
       btnPass.addEventListener('pointerdown', (e) => {
@@ -181,7 +180,7 @@ const GameApp = {
         if (this.state !== 'playing' || !this.activePlayer) return;
 
         if (this.ball.owner === this.activePlayer) {
-          this.startCharge('pass', 0.48, e.clientY, e.pointerId);
+          this.startCharge('pass', 0.96, e.clientY, e.pointerId);
         } else {
           this.switchCursorToClosest();
         }
@@ -200,7 +199,7 @@ const GameApp = {
       btnPass.addEventListener('pointercancel', () => { btnPass.classList.remove('pressed'); this.resetCharge(); });
     }
 
-    // THRU（攻撃：溜めスルーパス） / MATCH-UP（守備：長押しマッチアップ）
+    // THRU（0.96秒） / MATCH-UP
     const btnThru = document.getElementById('btn-through');
     if (btnThru) {
       btnThru.addEventListener('pointerdown', (e) => {
@@ -210,7 +209,7 @@ const GameApp = {
         if (this.state !== 'playing' || !this.activePlayer) return;
 
         if (this.ball.owner === this.activePlayer) {
-          this.startCharge('through', 0.48, e.clientY, e.pointerId);
+          this.startCharge('through', 0.96, e.clientY, e.pointerId);
         } else {
           this.touchMatchUp = true;
         }
@@ -234,7 +233,7 @@ const GameApp = {
       btnThru.addEventListener('pointerleave', () => { this.touchMatchUp = false; });
     }
 
-    // SHOOT（攻撃：溜めシュート / ↓フリックでコントロールカーブ） / SLIDE（守備：スライディング）
+    // SHOOT（1.70秒） / ★ヘディングシュート / SLIDE
     const btnShoot = document.getElementById('btn-shoot');
     if (btnShoot) {
       btnShoot.addEventListener('pointerdown', (e) => {
@@ -244,7 +243,9 @@ const GameApp = {
         if (this.state !== 'playing' || !this.activePlayer) return;
 
         if (this.ball.owner === this.activePlayer) {
-          this.startCharge('shoot', 0.85, e.clientY, e.pointerId);
+          this.startCharge('shoot', 1.70, e.clientY, e.pointerId);
+        } else if (this.canDoHeader(this.activePlayer)) {
+          this.doHeaderShoot(this.activePlayer);
         } else {
           this.doPlayerSlide(this.activePlayer);
         }
@@ -319,25 +320,26 @@ const GameApp = {
     const hasBall = this.ball.owner === p;
 
     if (code === 'Space' || code === 'KeyX') {
-      if (hasBall) this.startCharge('pass', 0.48);
+      if (hasBall) this.startCharge('pass', 0.96);
       else this.switchCursorToClosest();
       return;
     }
     if (code === 'KeyC' || code === 'KeyQ') {
-      if (hasBall) this.startCharge('through', 0.48);
+      if (hasBall) this.startCharge('through', 0.96);
       else this.touchMatchUp = true;
       return;
     }
     if (code === 'KeyF') {
-      if (hasBall) this.startCharge('fly', 0.55);
+      if (hasBall) this.startCharge('fly', 1.10);
       return;
     }
     if (code === 'KeyZ' || code === 'Enter') {
-      if (hasBall) this.startCharge('shoot', 0.85);
+      if (hasBall) this.startCharge('shoot', 1.70);
+      else if (this.canDoHeader(p)) this.doHeaderShoot(p);
       else this.doPlayerSlide(p);
     }
     if (code === 'KeyV') {
-      if (hasBall) this.startCharge('curve', 0.85);
+      if (hasBall) this.startCharge('curve', 1.70);
     }
   },
 
@@ -373,6 +375,58 @@ const GameApp = {
       this.resetCharge();
       this.doPlayerShoot(p, true, pw);
     }
+  },
+
+  // ★ヘディング可能判定
+  canDoHeader(p) {
+    if (!p || this.ball.owner || this.ball.inGoalNet) return false;
+    if (this.ball.y < 0.9 || this.ball.y > 3.1) return false;
+    const dist = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
+    return dist < 3.6;
+  },
+
+  // ★ヘディングシュート実行
+  doHeaderShoot(p) {
+    const P = window.PITCH_CONST;
+    const inp = this.getInputDir();
+    const goalX = P.HALF_W;
+    const halfGW = P.GOAL_W / 2;
+    let targetZ = 0;
+    if (inp.z < -0.2) targetZ = -halfGW * 0.65;
+    else if (inp.z > 0.2) targetZ = halfGW * 0.65;
+    else targetZ = p.z >= 0 ? -halfGW * 0.55 : halfGW * 0.55;
+
+    p.headerTimer = 0.35;
+    window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
+      speed: 44,
+      loftY: -1.8, // 叩きつけるような強いヘディング
+      topSpin: 1.4
+    });
+    window.MatchHUD.showBanner('HEADER!!', 0.9, '#38bdf8');
+    if (window.SoundFX) window.SoundFX.playKick(1.0);
+  },
+
+  // ★パス先の味方を探す共通関数（丸いマーク表示にも使う）
+  findBestPassTarget(p) {
+    if (!p) return null;
+    const inp = this.getInputDir();
+    const dirX = inp.moving ? inp.x : p.facingX;
+    const dirZ = inp.moving ? inp.z : p.facingZ;
+
+    let bestMate = null;
+    let bestScore = -999;
+    for (let i = 0; i < this.homePlayers.length; i++) {
+      const m = this.homePlayers[i];
+      if (m === p || (m.role === 'gk' && p.role !== 'gk')) continue;
+      const dx = m.x - p.x;
+      const dz = m.z - p.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 2.0 || dist > 78) continue;
+      const dot = (dx * dirX + dz * dirZ) / dist;
+      const score = dot * 2.4 - dist * 0.015;
+      if (score > bestScore) { bestScore = score; bestMate = m; }
+    }
+    return bestMate;
   },
 
   setupTeams() {
@@ -466,8 +520,10 @@ const GameApp = {
         stamina: 1.0,
         slideTimer: 0,
         slideCooldown: 0,
+        slideRecoveryTimer: 0,
         slideVx: 0,
         slideVz: 0,
+        headerTimer: 0,
         receiveTimer: 0,
         aiThinkTimer: 0.25,
         isMatchUp: false
@@ -491,6 +547,8 @@ const GameApp = {
       p.vz = 0;
       p.slideTimer = 0;
       p.slideCooldown = 0;
+      p.slideRecoveryTimer = 0;
+      p.headerTimer = 0;
       p.receiveTimer = 0;
       p.isMatchUp = false;
       p.facingX = p.team === 'home' ? 1 : -1;
@@ -509,6 +567,7 @@ const GameApp = {
     this.ball.inGoalNet = false;
     this.ball.kickIgnoreTimer = 0;
     this.autoSwitchTimer = 0;
+    this.passTargetPlayer = null;
     this.resetCharge();
 
     const striker = kickoffTeam === 'home'
@@ -539,57 +598,48 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
+  // ★フライパス精度を大幅改善（着弾点にピッタリ届くように滞空時間と速度を計算）
   doPlayerPass(p, isThrough, isFly = false, power = 0.5) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
     const dirZ = inp.moving ? inp.z : p.facingZ;
     const pw = Math.max(0.15, Math.min(1.0, power));
 
-    let bestMate = null;
-    let bestScore = -999;
-    for (let i = 0; i < this.homePlayers.length; i++) {
-      const m = this.homePlayers[i];
-      if (m === p || (m.role === 'gk' && p.role !== 'gk')) continue;
-      const dx = m.x - p.x;
-      const dz = m.z - p.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 2.0 || dist > 72) continue;
-      const dot = (dx * dirX + dz * dirZ) / dist;
-      const score = dot * 2.2 - dist * 0.018;
-      if (score > bestScore) { bestScore = score; bestMate = m; }
-    }
-
+    const bestMate = this.findBestPassTarget(p);
     let targetX, targetZ, passSpeed, loftY;
+
     if (bestMate) {
       const rawDist = Math.hypot(bestMate.x - p.x, bestMate.z - p.z);
-      passSpeed = isFly
-        ? (22 + rawDist * 0.25 + pw * 18)
-        : (24 + rawDist * 0.30 + pw * 16);
-      const leadTime = Math.min(0.75, rawDist / Math.max(10, passSpeed));
-
-      targetX = bestMate.x + bestMate.vx * leadTime;
-      targetZ = bestMate.z + bestMate.vz * leadTime;
-
-      if (isThrough) {
-        targetX += (4.5 + pw * 7.5) * (dirX >= -0.1 ? 1 : -0.5);
-        targetZ += dirZ * (2.5 + pw * 3.0);
-        bestMate.receiveTimer = 1.25;
+      if (isFly) {
+        const g = (window.PHYSICS_CONST && window.PHYSICS_CONST.GRAVITY) ? window.PHYSICS_CONST.GRAVITY : 13.2;
+        loftY = 5.0 + pw * 6.5; // 溜めるほど高く浮く
+        const flightTime = Math.max(0.35, (2 * loftY) / g); // 物理的な滞空時間
+        targetX = bestMate.x + bestMate.vx * flightTime * 0.7;
+        targetZ = bestMate.z + bestMate.vz * flightTime * 0.7;
+        const exactDist = Math.hypot(targetX - p.x, targetZ - p.z);
+        passSpeed = Math.max(18, Math.min(48, exactDist / flightTime));
+        bestMate.receiveTimer = 1.6;
       } else {
-        bestMate.receiveTimer = 1.0;
+        passSpeed = 24 + rawDist * 0.30 + pw * 16;
+        const leadTime = Math.min(0.75, rawDist / Math.max(10, passSpeed));
+        targetX = bestMate.x + bestMate.vx * leadTime;
+        targetZ = bestMate.z + bestMate.vz * leadTime;
+        loftY = isThrough ? (0.6 + pw * 1.4) : 0.25;
+        if (isThrough) {
+          targetX += (4.5 + pw * 7.5) * (dirX >= -0.1 ? 1 : -0.5);
+          targetZ += dirZ * (2.5 + pw * 3.0);
+          bestMate.receiveTimer = 1.3;
+        } else {
+          bestMate.receiveTimer = 1.05;
+        }
       }
+      this.passTargetPlayer = bestMate;
     } else {
       passSpeed = 24 + pw * 20;
       targetX = p.x + dirX * (18 + pw * 22);
       targetZ = p.z + dirZ * (18 + pw * 22);
-    }
-
-    // フライパスは溜めるほど高く浮く（クロスゲー対応）
-    if (isFly) {
-      loftY = 4.2 + pw * 9.5;
-    } else if (isThrough) {
-      loftY = 0.6 + pw * 1.4;
-    } else {
-      loftY = 0.25;
+      loftY = isFly ? (5.0 + pw * 6.5) : 0.25;
+      this.passTargetPlayer = null;
     }
 
     window.PhysicsEngine.kickBall(this.ball, p, targetX, targetZ, { speed: passSpeed, loftY });
@@ -616,7 +666,6 @@ const GameApp = {
 
     let curve = 0;
     if (isCurve) {
-      // 溜めるほど綺麗な弧を描くコントロールカーブ
       if (p.z >= 0) {
         targetZ = halfGW * 0.35;
         curve = -(0.65 + pw * 0.55);
@@ -646,15 +695,16 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playKick(0.8 + pw * 0.25);
   },
 
+  // ★スライディング強化（スピード＆飛距離大幅UP、あと隙はai_tactics側で+1秒）
   doPlayerSlide(p) {
-    if (p.slideTimer > 0 || (p.slideCooldown && p.slideCooldown > 0)) return;
+    if (p.slideTimer > 0 || p.slideRecoveryTimer > 0 || (p.slideCooldown && p.slideCooldown > 0)) return;
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
     const dirZ = inp.moving ? inp.z : p.facingZ;
-    p.slideTimer = 0.36;
-    p.slideCooldown = 1.25;
-    p.slideVx = dirX * 10.8;
-    p.slideVz = dirZ * 10.8;
+    p.slideTimer = 0.44;
+    p.slideCooldown = 2.25; // クールダウン+1秒
+    p.slideVx = dirX * 15.5;
+    p.slideVz = dirZ * 15.5;
   },
 
   switchCursorToClosest() {
@@ -669,7 +719,6 @@ const GameApp = {
       return;
     }
 
-    // ★味方GKがボールを持ったら必ずプレイヤーに操作権を渡す！
     if (this.ball.owner && this.ball.owner.team === 'home') {
       if (this.ball.owner.role === 'gk' && this.activePlayer !== this.ball.owner) {
         this.activePlayer = this.ball.owner;
@@ -698,22 +747,23 @@ const GameApp = {
     this.ball.y = window.PITCH_CONST.BALL_R;
   },
 
-  // パスを受けられる範囲を大幅に拡大（1.3 -> 2.1 / 高さ 1.75 -> 2.35）
   checkLooseBallPickup() {
     if (this.ball.owner || this.ball.kickIgnoreTimer > 0 || this.ball.inGoalNet) return;
     if (this.ball.y > 2.35) return;
 
     let closest = null;
-    let bestD = 2.1;
+    let bestD = 3.1;
     for (let i = 0; i < this.allPlayers.length; i++) {
       const p = this.allPlayers[i];
-      const pickupRange = p.isMatchUp ? 2.45 : 2.1;
+      // ★マッチアップ中はインターセプト範囲が超広い
+      const pickupRange = p.isMatchUp ? 3.1 : 2.15;
       const d = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
       if (d < pickupRange && d < bestD) { bestD = d; closest = p; }
     }
     if (closest) {
       this.ball.owner = closest;
       this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
+      this.passTargetPlayer = null;
       if (closest.team === 'home') {
         this.activePlayer = closest;
       }
@@ -768,13 +818,19 @@ const GameApp = {
         }
       }
 
-      // 溜めゲージ進行
       if (this.chargeState.active) {
         this.chargeState.power = Math.min(1.0, this.chargeState.power + dt / Math.max(0.1, this.chargeState.duration));
       }
 
       this.updateAutoCursor(dt);
       this.updateActionButtonLabels();
+
+      // ★パス溜め中はターゲットの足元に丸いマークを表示
+      if (this.activePlayer && this.chargeState.active && ['pass', 'through', 'fly'].includes(this.chargeState.type)) {
+        this.passTargetPlayer = this.findBestPassTarget(this.activePlayer);
+      } else if (this.ball.owner) {
+        this.passTargetPlayer = null;
+      }
 
       if (this.activePlayer) {
         const inp = this.getInputDir();
@@ -790,23 +846,34 @@ const GameApp = {
         let targetVx = inp.x * maxSpd * (isDash ? 1.22 : 0.96);
         let targetVz = inp.z * maxSpd * (isDash ? 1.22 : 0.96);
 
-        // ★溜め中は慣性で少し進んでから減速して止まる
         if (this.chargeState.active && hasBall) {
           const decel = this.chargeState.type === 'shoot' || this.chargeState.type === 'curve'
-            ? Math.pow(0.06, dt)  // シュートはすぐ止まる
-            : Math.pow(0.16, dt); // パスは少しだけ滑ってから止まる
+            ? Math.pow(0.06, dt)
+            : Math.pow(0.16, dt);
           targetVx = this.activePlayer.vx * decel;
           targetVz = this.activePlayer.vz * decel;
         } else if (this.activePlayer.isMatchUp) {
-          // マッチアップ中は少し落としたスピードで素早く横移動＆ボールの方を向く
-          targetVx = inp.x * maxSpd * 0.72;
-          targetVz = inp.z * maxSpd * 0.72;
+          // ★マッチアップ強化：相手とゴールの間にスッと寄るアシスト＋正面奪取！
           const bx = this.ball.x - this.activePlayer.x;
           const bz = this.ball.z - this.activePlayer.z;
-          const bLen = Math.hypot(bx, bz);
-          if (bLen > 0.1) {
-            this.activePlayer.facingX = bx / bLen;
-            this.activePlayer.facingZ = bz / bLen;
+          const bDist = Math.hypot(bx, bz);
+          if (bDist > 0.1) {
+            this.activePlayer.facingX = bx / bDist;
+            this.activePlayer.facingZ = bz / bDist;
+          }
+          // ボールの少し自陣側（コース上）へ自動微調整
+          const coverX = this.ball.x - 1.8 - this.activePlayer.x;
+          const coverZ = this.ball.z - this.activePlayer.z;
+          const cDist = Math.max(0.1, Math.hypot(coverX, coverZ));
+          const assistVx = (coverX / cDist) * maxSpd * 0.45;
+          const assistVz = (coverZ / cDist) * maxSpd * 0.45;
+          targetVx = inp.x * maxSpd * 0.72 + assistVx;
+          targetVz = inp.z * maxSpd * 0.72 + assistVz;
+
+          // ドリブラーに近づいたら自動でボールを刈り取る
+          if (this.ball.owner && this.ball.owner.team === 'away' && bDist < 2.2) {
+            this.ball.owner = this.activePlayer;
+            this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
           }
         }
 
@@ -835,7 +902,14 @@ const GameApp = {
       }
     }
 
-    window.Renderer3D.renderFrame(this.allPlayers, this.ball, this.state === 'playing' ? this.activePlayer : null, dt, this.elapsedSec);
+    window.Renderer3D.renderFrame(
+      this.allPlayers,
+      this.ball,
+      this.state === 'playing' ? this.activePlayer : null,
+      dt,
+      this.elapsedSec,
+      this.passTargetPlayer
+    );
     window.MatchHUD.update({
       scoreHome: this.scoreHome,
       scoreAway: this.scoreAway,
