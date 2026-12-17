@@ -1,5 +1,5 @@
 // =========================================================
-// engine/ai_tactics.js（スライディング即奪い返しバグ修正・完全版）
+// engine/ai_tactics.js（スライディング成功時あと隙ゼロ・即奪い返しバグ修正・完全版）
 // =========================================================
 
 window.AITactics = {
@@ -20,7 +20,7 @@ window.AITactics = {
     if (p.stealCooldown > 0) p.stealCooldown = Math.max(0, p.stealCooldown - dt);
     if (p.headerTimer > 0) p.headerTimer = Math.max(0, p.headerTimer - dt);
 
-    // スライディング後の硬直（あと隙+1秒）
+    // スライディングを外したときだけの硬直（あと隙）
     if (p.slideRecoveryTimer > 0) {
       p.slideRecoveryTimer = Math.max(0, p.slideRecoveryTimer - dt);
       p.vx *= Math.pow(0.05, dt);
@@ -45,14 +45,23 @@ window.AITactics = {
         const d = Math.hypot(ball.x - p.x, ball.z - p.z);
         if (d < 2.2) {
           const prevOwner = ball.owner;
-          prevOwner.stealCooldown = 1.1; // ★奪われた相手は1.1秒間奪い返せない！
+          prevOwner.stealCooldown = 1.1; // 奪われた相手は1.1秒間奪い返せない
           ball.owner = p;
           ball.vx = 0; ball.vy = 0; ball.vz = 0;
+          p.slideWonBall = true; // ★ボールを取れたフラグON！
         }
       }
 
       if (p.slideTimer <= 0) {
-        p.slideRecoveryTimer = 0.95;
+        if (p.slideWonBall) {
+          // ★ボールを取れたときはあと隙なし＆すぐ次の行動ができる！
+          p.slideRecoveryTimer = 0;
+          p.slideCooldown = 0.25;
+          p.slideWonBall = false;
+        } else {
+          // 外したときだけあと隙が発生
+          p.slideRecoveryTimer = 0.95;
+        }
       }
     } else {
       const accel = p.phys ? p.phys.accelRate : 13.5;
@@ -183,7 +192,7 @@ window.AITactics = {
         const dz = ball.z - p.z;
         const d = Math.max(0.1, Math.hypot(dx, dz));
         this.steerPlayer(p, (dx / d) * maxSpd * 0.95, (dz / d) * maxSpd * 0.95, dt, ball);
-        // ★奪われた直後(stealCooldown)やスライディング中の相手からは即奪い返せない！
+        // 奪われた直後(stealCooldown)やスライディング中の相手からは即奪い返せない
         const canSteal = !(p.stealCooldown > 0) && ball.owner && ball.owner.team === 'home' && !(ball.owner.slideTimer > 0);
         if (canSteal && d < 1.25) {
           ball.owner = p;
