@@ -1,5 +1,5 @@
 // =========================================================
-// engine/ai_tactics.js（スライディング成功時あと隙ゼロ・即奪い返しバグ修正・完全版）
+// engine/ai_tactics.js（大型アプデ：SB/中盤オーバーラップ・CPU強化[マッチアップ/ダッシュ/フライ]）
 // =========================================================
 
 window.AITactics = {
@@ -45,21 +45,19 @@ window.AITactics = {
         const d = Math.hypot(ball.x - p.x, ball.z - p.z);
         if (d < 2.2) {
           const prevOwner = ball.owner;
-          prevOwner.stealCooldown = 1.1; // 奪われた相手は1.1秒間奪い返せない
+          prevOwner.stealCooldown = 1.1;
           ball.owner = p;
           ball.vx = 0; ball.vy = 0; ball.vz = 0;
-          p.slideWonBall = true; // ★ボールを取れたフラグON！
+          p.slideWonBall = true;
         }
       }
 
       if (p.slideTimer <= 0) {
         if (p.slideWonBall) {
-          // ★ボールを取れたときはあと隙なし＆すぐ次の行動ができる！
           p.slideRecoveryTimer = 0;
           p.slideCooldown = 0.25;
           p.slideWonBall = false;
         } else {
-          // 外したときだけあと隙が発生
           p.slideRecoveryTimer = 0.95;
         }
       }
@@ -92,6 +90,7 @@ window.AITactics = {
     for (let i = 0; i < homePlayers.length; i++) {
       const p = homePlayers[i];
       if (p === activePlayer) continue;
+      p.isMatchUp = false;
 
       if (p.role === 'gk') {
         if (ball.owner === p) {
@@ -113,19 +112,41 @@ window.AITactics = {
         const dx = ball.x - p.x;
         const dz = ball.z - p.z;
         const dist = Math.max(0.1, Math.hypot(dx, dz));
-        this.steerPlayer(p, (dx / dist) * maxSpd * 1.05, (dz / dist) * maxSpd * 1.05, dt, ball);
+        this.steerPlayer(p, (dx / dist) * maxSpd * 1.12, (dz / dist) * maxSpd * 1.12, dt, ball);
         continue;
       }
 
-      let tx = p.baseX + (hasBallTeam ? 10 : -8) + ball.x * 0.25;
-      let tz = p.baseZ + ball.z * 0.2;
+      // ★味方がボールを持ったときの攻撃参加（SBのオーバーラップ＆中盤の押し上げ）
+      let pushX = hasBallTeam ? 12 : -10;
+      let shiftZ = ball.z * 0.22;
+
+      if (hasBallTeam) {
+        if (p.role === 'lb' || p.role === 'rb') {
+          // サイドバックが積極的に高い位置まで駆け上がる
+          pushX = 28;
+          shiftZ = p.role === 'lb' ? -6 : 6;
+        } else if (p.role === 'cm') {
+          // CMFがペナルティエリア付近まで上がってパスコースを作る
+          pushX = 22;
+        } else if (p.role === 'dmf') {
+          // DMFも中盤を押し上げてセカンドボール＆サポート
+          pushX = 16;
+        } else if (p.role === 'lw' || p.role === 'rw' || p.role === 'cf') {
+          // 前線も裏を狙って少し高めに
+          pushX = 18;
+        }
+      }
+
+      let tx = p.baseX + pushX + ball.x * 0.32;
+      let tz = p.baseZ + shiftZ;
       tx = Math.max(-P.HALF_W + 4, Math.min(P.HALF_W - 4, tx));
       tz = Math.max(-P.HALF_H + 3, Math.min(P.HALF_H - 3, tz));
 
       const dx = tx - p.x;
       const dz = tz - p.z;
       const d = Math.hypot(dx, dz);
-      const moveSpd = d > 1.5 ? Math.min(maxSpd * 0.85, d * 2.2) : 0;
+      const runMult = hasBallTeam ? 1.05 : 0.90;
+      const moveSpd = d > 1.2 ? Math.min(maxSpd * runMult, d * 2.5) : 0;
       const vx = d > 0.2 ? (dx / d) * moveSpd : 0;
       const vz = d > 0.2 ? (dz / d) * moveSpd : 0;
       this.steerPlayer(p, vx, vz, dt, ball);
@@ -140,6 +161,7 @@ window.AITactics = {
     for (let i = 0; i < awayPlayers.length; i++) {
       const p = awayPlayers[i];
       const maxSpd = p.phys ? p.phys.maxSpeed : 7.8;
+      p.isMatchUp = false;
 
       if (p.role === 'gk') {
         if (ball.owner === p) {
@@ -148,6 +170,7 @@ window.AITactics = {
             p.aiThinkTimer = 0.65;
             const mate = awayPlayers.find(m => m.role !== 'gk');
             if (mate) {
+              ball.lastKicker = p;
               window.PhysicsEngine.kickBall(ball, p, mate.x, mate.z, { speed: 28, loftY: 2.2 });
             }
           }
@@ -157,58 +180,105 @@ window.AITactics = {
         const targetZ = Math.max(-P.GOAL_W * 0.42, Math.min(P.GOAL_W * 0.42, ball.z * 0.45));
         const dx = targetX - p.x;
         const dz = targetZ - p.z;
-        this.steerPlayer(p, Math.max(-maxSpd, Math.min(maxSpd, dx * 3.0)), Math.max(-maxSpd, Math.min(maxSpd, dz * 3.5)), dt, ball);
+        this.steerPlayer(p, Math.max(-maxSpd, Math.min(maxSpd, dx * 3.2)), Math.max(-maxSpd, Math.min(maxSpd, dz * 3.8)), dt, ball);
         continue;
       }
 
+      // ★CPU攻撃AI強化（ドリブルダッシュ・フライパス/クロス・シュート）
       if (ball.owner === p) {
         const goalDist = Math.hypot(-P.HALF_W - p.x, -p.z);
-        if (goalDist < 26) {
-          window.PhysicsEngine.kickBall(ball, p, -P.HALF_W, (Math.random() - 0.5) * P.GOAL_W * 0.6, {
-            speed: 38,
-            loftY: 2.2 + Math.random() * 1.4
+        if (goalDist < 28) {
+          ball.lastKicker = p;
+          const targetZ = (Math.random() - 0.5) * P.GOAL_W * 0.72;
+          window.PhysicsEngine.kickBall(ball, p, -P.HALF_W, targetZ, {
+            speed: 40,
+            loftY: 2.0 + Math.random() * 1.5,
+            curve: p.z > 0 ? 0.35 : -0.35
           });
           if (window.SoundFX) window.SoundFX.playKick(0.95);
           continue;
         }
+
         p.aiThinkTimer -= dt;
         if (p.aiThinkTimer <= 0) {
-          p.aiThinkTimer = 0.9;
-          const forwardMate = awayPlayers.find(m => m !== p && m.role !== 'gk' && m.x < p.x - 6);
-          if (forwardMate && Math.random() < 0.45) {
-            window.PhysicsEngine.kickBall(ball, p, forwardMate.x, forwardMate.z, { speed: 30, loftY: 0.4 });
+          p.aiThinkTimer = 0.75;
+          const forwardMates = awayPlayers.filter(m => m !== p && m.role !== 'gk' && m.x < p.x - 5);
+          if (forwardMates.length > 0 && Math.random() < 0.55) {
+            const mate = forwardMates[Math.floor(Math.random() * forwardMates.length)];
+            const dist = Math.hypot(mate.x - p.x, mate.z - p.z);
+            ball.lastKicker = p;
+
+            // ★距離が遠い＆サイドにいるときはフライパス（クロス・ロングフィード）を使用！
+            if (dist > 18 || Math.abs(p.z) > 16) {
+              const g = (window.PHYSICS_CONST && window.PHYSICS_CONST.GRAVITY) ? window.PHYSICS_CONST.GRAVITY : 13.2;
+              const loftY = 3.8 + Math.random() * 2.5;
+              const flightTime = Math.max(0.45, (2 * loftY) / g);
+              const tx = mate.x + mate.vx * Math.min(0.45, flightTime * 0.4);
+              const tz = mate.z + mate.vz * Math.min(0.45, flightTime * 0.4);
+              const spd = Math.max(16, Math.min(34, (Math.hypot(tx - p.x, tz - p.z) / flightTime) * 0.9));
+              window.PhysicsEngine.kickBall(ball, p, tx, tz, { speed: spd, loftY });
+              if (window.SoundFX) window.SoundFX.playKick(0.85);
+            } else {
+              window.PhysicsEngine.kickBall(ball, p, mate.x + mate.vx * 0.3, mate.z + mate.vz * 0.3, { speed: 32, loftY: 0.35 });
+              if (window.SoundFX) window.SoundFX.playKick(0.7);
+            }
             continue;
           }
         }
+
+        // ダッシュドリブルで敵陣へ侵入
         const dx = -P.HALF_W - p.x;
-        const dz = (0 - p.z) * 0.4;
+        const dz = (0 - p.z) * 0.35;
         const d = Math.max(0.1, Math.hypot(dx, dz));
-        this.steerPlayer(p, (dx / d) * maxSpd * 0.92, (dz / d) * maxSpd * 0.92, dt, ball);
+        const useDash = d > 18;
+        this.steerPlayer(p, (dx / d) * maxSpd * (useDash ? 1.15 : 0.96), (dz / d) * maxSpd * (useDash ? 1.15 : 0.96), dt, ball);
         continue;
       }
 
+      // ★CPU守備AI強化（遠いときはダッシュ、近いときはマッチアップ！）
       if (p === chaser) {
         const dx = ball.x - p.x;
         const dz = ball.z - p.z;
         const d = Math.max(0.1, Math.hypot(dx, dz));
-        this.steerPlayer(p, (dx / d) * maxSpd * 0.95, (dz / d) * maxSpd * 0.95, dt, ball);
-        // 奪われた直後(stealCooldown)やスライディング中の相手からは即奪い返せない
+
+        if (d < 8.0 && ball.owner && ball.owner.team === 'home') {
+          // 近いときはマッチアップでコースを塞ぎつつ寄る
+          p.isMatchUp = true;
+          p.facingX = dx / d;
+          p.facingZ = dz / d;
+          const coverX = ball.x + 1.4 - p.x;
+          const coverZ = ball.z - p.z;
+          const cd = Math.max(0.1, Math.hypot(coverX, coverZ));
+          this.steerPlayer(p, (coverX / cd) * maxSpd * 0.85, (coverZ / cd) * maxSpd * 0.85, dt, ball);
+        } else {
+          // 遠いときはダッシュで全力プレス
+          this.steerPlayer(p, (dx / d) * maxSpd * 1.18, (dz / d) * maxSpd * 1.18, dt, ball);
+        }
+
         const canSteal = !(p.stealCooldown > 0) && ball.owner && ball.owner.team === 'home' && !(ball.owner.slideTimer > 0);
-        if (canSteal && d < 1.25) {
+        const stealRange = p.isMatchUp ? 1.75 : 1.35;
+        if (canSteal && d < stealRange) {
+          ball.owner.stealCooldown = 1.0;
           ball.owner = p;
           ball.vx = 0; ball.vy = 0; ball.vz = 0;
         }
         continue;
       }
 
-      let tx = p.baseX + (cpuHasBall ? -10 : 8) + ball.x * 0.25;
-      let tz = p.baseZ + ball.z * 0.2;
+      // CPU味方も攻撃参加・ライン押し上げ
+      let pushX = cpuHasBall ? -14 : 10;
+      if (cpuHasBall) {
+        if (p.role === 'lb' || p.role === 'rb') pushX = -26;
+        else if (p.role === 'cm') pushX = -22;
+      }
+      let tx = p.baseX + pushX + ball.x * 0.28;
+      let tz = p.baseZ + ball.z * 0.22;
       tx = Math.max(-P.HALF_W + 4, Math.min(P.HALF_W - 4, tx));
       tz = Math.max(-P.HALF_H + 3, Math.min(P.HALF_H - 3, tz));
       const dx = tx - p.x;
       const dz = tz - p.z;
       const d = Math.hypot(dx, dz);
-      const moveSpd = d > 1.5 ? Math.min(maxSpd * 0.85, d * 2.2) : 0;
+      const moveSpd = d > 1.4 ? Math.min(maxSpd * (cpuHasBall ? 1.02 : 0.92), d * 2.4) : 0;
       this.steerPlayer(p, d > 0.2 ? (dx / d) * moveSpd : 0, d > 0.2 ? (dz / d) * moveSpd : 0, dt, ball);
     }
   }
