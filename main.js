@@ -1,6 +1,5 @@
 // =========================================================
-// main.js
-// 全エンジン統合・タッチパネル＆フリック技・強化版
+// main.js（パス先読み・神スルーパス・スライディング調整版）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -77,7 +76,6 @@ const GameApp = {
     });
   },
 
-  // タッチパネル（バーチャルスティック＆フリックボタン）
   bindTouchControls() {
     const stickZone = document.getElementById('stick-zone');
     const stickKnob = document.getElementById('stick-knob');
@@ -125,7 +123,6 @@ const GameApp = {
       stickZone.addEventListener('pointercancel', (e) => { if (e.pointerId === stickId) resetStick(); });
     }
 
-    // PASSボタン（上フリックでフライパス！）
     const btnPass = document.getElementById('btn-pass');
     if (btnPass) {
       let startY = 0;
@@ -147,7 +144,6 @@ const GameApp = {
       });
     }
 
-    // THROUGHボタン
     const btnThru = document.getElementById('btn-through');
     if (btnThru) {
       btnThru.addEventListener('pointerdown', (e) => {
@@ -162,7 +158,6 @@ const GameApp = {
       btnThru.addEventListener('pointerup', () => btnThru.classList.remove('pressed'));
     }
 
-    // SHOOTボタン（下フリックでコントロールカーブ！）
     const btnShoot = document.getElementById('btn-shoot');
     if (btnShoot) {
       let startY = 0;
@@ -184,7 +179,6 @@ const GameApp = {
       });
     }
 
-    // DASHボタン
     const btnDash = document.getElementById('btn-dash');
     if (btnDash) {
       btnDash.addEventListener('pointerdown', (e) => {
@@ -327,8 +321,10 @@ const GameApp = {
         runCycle: 0,
         stamina: 1.0,
         slideTimer: 0,
+        slideCooldown: 0,
         slideVx: 0,
         slideVz: 0,
+        receiveTimer: 0,
         aiThinkTimer: 0.25
       };
     };
@@ -349,6 +345,8 @@ const GameApp = {
       p.vx = 0;
       p.vz = 0;
       p.slideTimer = 0;
+      p.slideCooldown = 0;
+      p.receiveTimer = 0;
       p.facingX = p.team === 'home' ? 1 : -1;
       p.facingZ = 0;
     }
@@ -392,7 +390,7 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
-  // パス強化＋フライパス対応
+  // 先読み（偏差）パス＋神スルーパス
   doPlayerPass(p, isThrough, isFly = false) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
@@ -412,13 +410,33 @@ const GameApp = {
       if (score > bestScore) { bestScore = score; bestMate = m; }
     }
 
-    const targetX = bestMate ? bestMate.x + (isThrough ? 9.5 : (isFly ? 4.0 : 0.8)) : p.x + dirX * 22;
-    const targetZ = bestMate ? bestMate.z : p.z + dirZ * 22;
-    const passDist = Math.hypot(targetX - p.x, targetZ - p.z);
+    let targetX, targetZ, passSpeed;
+    if (bestMate) {
+      const rawDist = Math.hypot(bestMate.x - p.x, bestMate.z - p.z);
+      passSpeed = isFly ? Math.min(42, 29 + rawDist * 0.35) : Math.min(44, 30 + rawDist * 0.42);
+      const leadTime = Math.min(0.65, rawDist / Math.max(10, passSpeed));
+
+      // 味方の現在の移動方向を先読み！
+      targetX = bestMate.x + bestMate.vx * leadTime;
+      targetZ = bestMate.z + bestMate.vz * leadTime;
+
+      if (isThrough) {
+        // スルーパスはさらにゴール方向（＋進行方向）のスペースへ出す
+        targetX += Math.max(4.5, (dirX > 0 ? 9.0 : 5.5));
+        targetZ += dirZ * 3.0;
+        bestMate.receiveTimer = 1.1; // 受け手が全力スプリントして裏で受ける
+      } else {
+        bestMate.receiveTimer = 0.85; // 受け手がボールに寄ってビタ止め
+      }
+    } else {
+      passSpeed = isFly ? 34 : 36;
+      targetX = p.x + dirX * 22;
+      targetZ = p.z + dirZ * 22;
+    }
 
     window.PhysicsEngine.kickBall(this.ball, p, targetX, targetZ, {
-      speed: isFly ? Math.min(42, 29 + passDist * 0.35) : Math.min(44, 30 + passDist * 0.42),
-      loftY: isFly ? 6.8 : (isThrough ? 1.4 : 0.35)
+      speed: passSpeed,
+      loftY: isFly ? 6.8 : (isThrough ? 1.2 : 0.3)
     });
     if (isFly) window.MatchHUD.showBanner('FLY PASS!', 0.65, '#4ade80');
     if (window.SoundFX) window.SoundFX.playKick(isFly ? 0.82 : (isThrough ? 0.78 : 0.62));
@@ -428,7 +446,6 @@ const GameApp = {
     }
   },
 
-  // シュート強化＋コントロールカーブ対応
   doPlayerShoot(p, isCurve = false) {
     const P = window.PITCH_CONST;
     const inp = this.getInputDir();
@@ -453,14 +470,16 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playKick(1.0);
   },
 
+  // スライディング弱体化（初速ダウン＆クールダウン追加）
   doPlayerSlide(p) {
-    if (p.slideTimer > 0) return;
+    if (p.slideTimer > 0 || (p.slideCooldown && p.slideCooldown > 0)) return;
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
     const dirZ = inp.moving ? inp.z : p.facingZ;
-    p.slideTimer = 0.34;
-    p.slideVx = dirX * 17.5;
-    p.slideVz = dirZ * 17.5;
+    p.slideTimer = 0.36;
+    p.slideCooldown = 1.25;
+    p.slideVx = dirX * 13.5;
+    p.slideVz = dirZ * 13.5;
   },
 
   switchCursorToClosest() {
