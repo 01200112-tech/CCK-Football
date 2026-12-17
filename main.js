@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（大型アプデv5完全版：マッチアップ適正化・フライパス精度修正・ダイレクト先行入力）
+// main.js（大型アプデv6完全版：スローイン/CK/GK追加・SB/中盤オーバーラップ・CPU強化対応）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -13,7 +13,7 @@ window.MATCH_CONFIG = window.MATCH_CONFIG || {
 };
 
 const GameApp = {
-  state: 'menu',
+  state: 'menu', // 'menu' | 'playing' | 'goal_pause' | 'setpiece' | 'result'
   homePlayers: [],
   awayPlayers: [],
   allPlayers: [],
@@ -26,6 +26,7 @@ const GameApp = {
   matchTime: 0,
   isGoldenGoal: false,
   goalPauseTimer: 0,
+  setpiecePauseTimer: 0,
   lastFrameTime: 0,
   elapsedSec: 0,
   autoSwitchTimer: 0,
@@ -36,7 +37,6 @@ const GameApp = {
   touchMatchUp: false,
   lastControlMode: null,
 
-  // 溜めゲージ状態
   chargeState: {
     active: false,
     type: null,
@@ -46,7 +46,6 @@ const GameApp = {
     pointerId: null
   },
 
-  // ダイレクトシュート・ダイレクトパス・ヘディング用の先行入力予約
   pendingAction: null,
 
   init() {
@@ -82,7 +81,6 @@ const GameApp = {
     if (el) el.classList.toggle('active', show);
   },
 
-  // 「自分がボールを持っている」または「味方へのパスが飛んでいる最中」は攻撃モード扱い
   isHomeAttacking() {
     if (this.ball.owner && this.ball.owner.team === 'home') return true;
     if (!this.ball.owner && this.ball.lastKicker && this.ball.lastKicker.team === 'home' && !this.ball.inGoalNet) {
@@ -433,6 +431,7 @@ const GameApp = {
 
     p.headerTimer = 0.35;
     this.pendingAction = null;
+    this.ball.lastKicker = p;
     window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
       speed: 44,
       loftY: -1.8,
@@ -618,8 +617,72 @@ const GameApp = {
       striker.x = kickoffTeam === 'home' ? -0.6 : 0.6;
       striker.z = 0;
       this.ball.owner = striker;
+      this.ball.lastKicker = striker;
       if (kickoffTeam === 'home') this.activePlayer = striker;
     }
+  },
+
+  // ★スローイン・コーナーキック・ゴールキック判定
+  checkOutOfBounds() {
+    if (this.ball.inGoalNet || this.ball.owner) return;
+    const P = window.PITCH_CONST;
+    const lastTeam = (this.ball.lastKicker && this.ball.lastKicker.team) ? this.ball.lastKicker.team : 'home';
+    const restartTeam = lastTeam === 'home' ? 'away' : 'home';
+
+    // タッチライン（上下） → スローイン
+    if (Math.abs(this.ball.z) > P.HALF_H + 0.5) {
+      const zPos = this.ball.z > 0 ? P.HALF_H - 1.2 : -P.HALF_H + 1.2;
+      const xPos = Math.max(-P.HALF_W + 2, Math.min(P.HALF_W - 2, this.ball.x));
+      this.triggerSetPiece('THROW IN', restartTeam, xPos, zPos);
+      return;
+    }
+
+    // ゴールライン（左右・ゴール外） → コーナーキック or ゴールキック
+    if (Math.abs(this.ball.x) > P.HALF_W + 0.6) {
+      const isRightSide = this.ball.x > 0;
+      if ((isRightSide && lastTeam === 'away') || (!isRightSide && lastTeam === 'home')) {
+        // 守備側が触って出た → コーナーキック
+        const cx = isRightSide ? P.HALF_W - 1.4 : -P.HALF_W + 1.4;
+        const cz = this.ball.z >= 0 ? P.HALF_H - 1.4 : -P.HALF_H + 1.4;
+        this.triggerSetPiece('CORNER KICK', restartTeam, cx, cz);
+      } else {
+        // 攻撃側が触って出た → ゴールキック
+        const gx = isRightSide ? P.HALF_W - 5.5 : -P.HALF_W + 5.5;
+        this.triggerSetPiece('GOAL KICK', restartTeam, gx, 0);
+      }
+    }
+  },
+
+  triggerSetPiece(label, team, x, z) {
+    this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
+    this.ball.x = x; this.ball.y = window.PITCH_CONST.BALL_R; this.ball.z = z;
+    this.ball.kickIgnoreTimer = 0;
+    this.pendingAction = null;
+    this.passTargetPlayer = null;
+    this.resetCharge();
+
+    const teamPlayers = team === 'home' ? this.homePlayers : this.awayPlayers;
+    let kicker = null;
+    if (label === 'GOAL KICK') {
+      kicker = teamPlayers.find(p => p.role === 'gk') || teamPlayers[0];
+    } else {
+      kicker = window.AITactics.getClosestPlayer(teamPlayers.filter(p => p.role !== 'gk'), x, z) || teamPlayers[0];
+    }
+
+    kicker.x = x;
+    kicker.z = z;
+    kicker.vx = 0; kicker.vz = 0;
+    kicker.facingX = team === 'home' ? 1 : -1;
+    kicker.facingZ = 0;
+    this.ball.owner = kicker;
+    this.ball.lastKicker = kicker;
+
+    if (team === 'home') {
+      this.activePlayer = kicker;
+    }
+
+    window.MatchHUD.showBanner(`${label}!`, 1.4, team === 'home' ? '#38bdf8' : '#f87171');
+    if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
   startNewMatch() {
@@ -638,7 +701,6 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
-  // ★フライパス精度修正：吹っ飛ばずに味方の足元へピタッと落ちるように調整
   doPlayerPass(p, isThrough, isFly = false, power = 0.5) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
@@ -683,6 +745,7 @@ const GameApp = {
       this.passTargetPlayer = null;
     }
 
+    this.ball.lastKicker = p;
     window.PhysicsEngine.kickBall(this.ball, p, targetX, targetZ, { speed: passSpeed, loftY });
     if (isFly) window.MatchHUD.showBanner('FLY PASS!', 0.65, '#4ade80');
     if (window.SoundFX) window.SoundFX.playKick(isFly ? 0.85 : (isThrough ? 0.78 : 0.62));
@@ -726,6 +789,7 @@ const GameApp = {
       ? (2.2 + pw * 2.8)
       : (1.4 + pw * 3.2);
 
+    this.ball.lastKicker = p;
     window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
       speed: shootSpeed,
       loftY,
@@ -813,6 +877,7 @@ const GameApp = {
     }
     if (closest) {
       this.ball.owner = closest;
+      this.ball.lastKicker = closest;
       this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
       this.passTargetPlayer = null;
       if (closest.team === 'home') {
@@ -917,7 +982,6 @@ const GameApp = {
           targetVx = this.activePlayer.vx * decel;
           targetVz = this.activePlayer.vz * decel;
         } else if (this.activePlayer.isMatchUp) {
-          // ★マッチアップ適正化：アシスト弱め(0.45)・奪取距離を1.7mに縮小
           const bx = this.ball.x - this.activePlayer.x;
           const bz = this.ball.z - this.activePlayer.z;
           const bDist = Math.hypot(bx, bz);
@@ -937,6 +1001,7 @@ const GameApp = {
             const prevOwner = this.ball.owner;
             prevOwner.stealCooldown = 1.1;
             this.ball.owner = this.activePlayer;
+            this.ball.lastKicker = this.activePlayer;
             this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
           }
         }
@@ -955,6 +1020,7 @@ const GameApp = {
         onPostHit: () => { if (window.SoundFX) window.SoundFX.playPostHit(); },
         onGoal: (team) => this.onGoalScored(team)
       });
+      this.checkOutOfBounds();
     } else if (this.state === 'goal_pause') {
       this.goalPauseTimer -= dt;
       window.PhysicsEngine.stepBall(this.ball, dt);
