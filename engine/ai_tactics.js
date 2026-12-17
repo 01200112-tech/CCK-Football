@@ -1,6 +1,5 @@
 // =========================================================
-// engine/ai_tactics.js
-// 選手移動制御・自チームAI・ガチ強化版CPU戦術AI & GK
+// engine/ai_tactics.js（パス先読み・裏抜け強化・スライディング調整版）
 // =========================================================
 
 window.AITactics = {
@@ -21,17 +20,23 @@ window.AITactics = {
   steerPlayer(p, targetVx, targetVz, dt, ball) {
     const P = window.PITCH_CONST;
 
+    // スライディングのクールダウン減少
+    if (p.slideCooldown && p.slideCooldown > 0) {
+      p.slideCooldown = Math.max(0, p.slideCooldown - dt);
+    }
+
     if (p.slideTimer && p.slideTimer > 0) {
       p.slideTimer -= dt;
       p.vx = p.slideVx;
       p.vz = p.slideVz;
       p.x += p.vx * dt;
       p.z += p.vz * dt;
-      p.slideVx *= Math.pow(0.25, dt);
-      p.slideVz *= Math.pow(0.25, dt);
+      p.slideVx *= Math.pow(0.22, dt);
+      p.slideVz *= Math.pow(0.22, dt);
 
+      // 奪取範囲を 1.85 -> 1.25 に調整（しっかり当てないと取れない）
       if (ball && ball.owner && ball.owner.team !== p.team) {
-        if (Math.hypot(p.x - ball.x, p.z - ball.z) < 1.85) {
+        if (Math.hypot(p.x - ball.x, p.z - ball.z) < 1.25) {
           ball.owner = p;
           ball.vx = 0;
           ball.vz = 0;
@@ -57,11 +62,10 @@ window.AITactics = {
     }
   },
 
-  // ガチ強化版ゴールキーパー
+  // ゴールキーパー
   updateGK(gk, ball, dt, isHome) {
     const P = window.PITCH_CONST;
     const goalX = isHome ? -P.HALF_W + 1.8 : P.HALF_W - 1.8;
-    // ボールの軌道に合わせて先読み移動
     const predictedZ = ball.z + (ball.owner ? 0 : ball.vz * 0.14);
     const targetZ = Math.max(-4.1, Math.min(4.1, predictedZ * 0.92));
     const dx = goalX - gk.x;
@@ -70,7 +74,6 @@ window.AITactics = {
     const spd = Math.min(13.5, dist * 8.5);
     this.steerPlayer(gk, dist > 0.08 ? (dx / dist) * spd : 0, dist > 0.08 ? (dz / dist) * spd : 0, dt, ball);
 
-    // 飛んでくるシュートを体でセーブ（弾く判定）
     if (!ball.owner && !ball.inGoalNet && ball.y < 2.8) {
       const distToBall = Math.hypot(gk.x - ball.x, gk.z - ball.z);
       const movingTowardGoal = isHome ? ball.vx < -4 : ball.vx > 4;
@@ -101,30 +104,45 @@ window.AITactics = {
 
     for (let i = 0; i < homePlayers.length; i++) {
       const p = homePlayers[i];
-      if (p === activePlayer) continue;
       if (p.role === 'gk') {
         this.updateGK(p, ball, dt, true);
         continue;
       }
 
-      let tx = p.baseX + ballX * (hasPossession ? 0.42 : 0.32);
+      // パス受け待ちタイマーがある選手はボールへ全力で寄る（スルーパスもバッチリ追う）
+      if (p.receiveTimer && p.receiveTimer > 0) {
+        p.receiveTimer = Math.max(0, p.receiveTimer - dt);
+        if (p === activePlayer) continue;
+        const dx = ball.x - p.x;
+        const dz = ball.z - p.z;
+        const dist = Math.hypot(dx, dz);
+        const maxSpd = p.phys ? p.phys.maxSpeed * 1.15 : 10.6;
+        const spd = dist > 0.3 ? Math.min(maxSpd, dist * 4.5) : 0;
+        this.steerPlayer(p, dist > 0.3 ? (dx / dist) * spd : 0, dist > 0.3 ? (dz / dist) * spd : 0, dt, ball);
+        continue;
+      }
+
+      if (p === activePlayer) continue;
+
+      let tx = p.baseX + ballX * (hasPossession ? 0.45 : 0.32);
       let tz = p.baseZ + ball.z * 0.25;
 
+      // 攻撃時はFW/WGが裏のスペースへグッと走り込む
       if (hasPossession && (p.role === 'cf' || p.role === 'lw' || p.role === 'rw')) {
-        tx = Math.min(46, tx + 13);
+        tx = Math.min(47, tx + 17);
       }
 
       const dx = tx - p.x;
       const dz = tz - p.z;
       const dist = Math.hypot(dx, dz);
-      const maxSpd = p.phys ? p.phys.maxSpeed * 0.92 : 8.6;
-      const spd = dist > 0.5 ? Math.min(maxSpd, dist * 3.0) : 0;
+      const maxSpd = p.phys ? p.phys.maxSpeed * 0.96 : 9.0;
+      const spd = dist > 0.5 ? Math.min(maxSpd, dist * 3.2) : 0;
 
       this.steerPlayer(p, dist > 0.5 ? (dx / dist) * spd : 0, dist > 0.5 ? (dz / dist) * spd : 0, dt, ball);
     }
   },
 
-  // ガチ強化版CPU（プレス強化・鋭いパス・隅へのコントロールシュート）
+  // CPU戦術AI
   updateAwayCPU(awayPlayers, homePlayers, ball, dt) {
     const P = window.PITCH_CONST;
     const owner = ball.owner;
@@ -182,13 +200,11 @@ window.AITactics = {
         if (p === firstPresser) {
           tx = ball.x;
           tz = ball.z;
-          // 近くに来たらボール奪取チャレンジ
-          if (owner && Math.hypot(p.x - owner.x, p.z - owner.z) < 1.35) {
+          if (owner && Math.hypot(p.x - owner.x, p.z - owner.z) < 1.3) {
             ball.owner = p;
             ball.vx = 0; ball.vz = 0;
           }
         } else if (p === secondPresser) {
-          // 2人目がゴール側のカバーに入る
           tx = (ball.x + P.HALF_W) * 0.5 - 6;
           tz = ball.z * 0.75;
         }
