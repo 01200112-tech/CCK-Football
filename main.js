@@ -1,6 +1,6 @@
 // =========================================================
 // main.js
-// 全エンジン統合・入力制御・試合進行ループ（完全版）
+// 全エンジン統合・タッチパネル＆フリック技・強化版
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -14,7 +14,7 @@ window.MATCH_CONFIG = window.MATCH_CONFIG || {
 };
 
 const GameApp = {
-  state: 'menu', // 'menu' | 'playing' | 'goal_pause' | 'result'
+  state: 'menu',
   homePlayers: [],
   awayPlayers: [],
   allPlayers: [],
@@ -30,6 +30,8 @@ const GameApp = {
   elapsedSec: 0,
 
   keys: {},
+  touchVec: { x: 0, z: 0, active: false },
+  touchDash: false,
 
   init() {
     window.Renderer3D.init('game-canvas-wrap');
@@ -38,17 +40,24 @@ const GameApp = {
       onStartMatch: () => this.startNewMatch(),
       onReturnHome: () => {
         this.state = 'menu';
+        this.setTouchVisible(false);
         window.MatchHUD.hide();
         window.GameMenu.showHome();
       }
     });
 
     this.bindInputs();
+    this.bindTouchControls();
     this.setupTeams();
     this.resetKickoff('home');
 
     this.lastFrameTime = performance.now();
     requestAnimationFrame((t) => this.loop(t));
+  },
+
+  setTouchVisible(show) {
+    const el = document.getElementById('touch-controls');
+    if (el) el.classList.toggle('active', show);
   },
 
   bindInputs() {
@@ -68,7 +77,135 @@ const GameApp = {
     });
   },
 
+  // タッチパネル（バーチャルスティック＆フリックボタン）
+  bindTouchControls() {
+    const stickZone = document.getElementById('stick-zone');
+    const stickKnob = document.getElementById('stick-knob');
+    if (stickZone && stickKnob) {
+      let stickId = null;
+      const maxR = 46;
+
+      const updateStick = (clientX, clientY) => {
+        const rect = stickZone.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        let dx = clientX - cx;
+        let dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxR) {
+          dx = (dx / dist) * maxR;
+          dy = (dy / dist) * maxR;
+        }
+        stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+        this.touchVec.x = dx / maxR;
+        this.touchVec.z = dy / maxR;
+        this.touchVec.active = dist > 6;
+      };
+
+      const resetStick = () => {
+        stickId = null;
+        stickKnob.style.transform = 'translate(0px, 0px)';
+        this.touchVec.x = 0;
+        this.touchVec.z = 0;
+        this.touchVec.active = false;
+      };
+
+      stickZone.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (window.SoundFX) window.SoundFX.unlock();
+        stickId = e.pointerId;
+        stickZone.setPointerCapture(e.pointerId);
+        updateStick(e.clientX, e.clientY);
+      });
+      stickZone.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== stickId) return;
+        updateStick(e.clientX, e.clientY);
+      });
+      stickZone.addEventListener('pointerup', (e) => { if (e.pointerId === stickId) resetStick(); });
+      stickZone.addEventListener('pointercancel', (e) => { if (e.pointerId === stickId) resetStick(); });
+    }
+
+    // PASSボタン（上フリックでフライパス！）
+    const btnPass = document.getElementById('btn-pass');
+    if (btnPass) {
+      let startY = 0;
+      btnPass.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (window.SoundFX) window.SoundFX.unlock();
+        startY = e.clientY;
+        btnPass.classList.add('pressed');
+      });
+      btnPass.addEventListener('pointerup', (e) => {
+        btnPass.classList.remove('pressed');
+        if (this.state !== 'playing' || !this.activePlayer) return;
+        const isFly = (startY - e.clientY) > 24;
+        if (this.ball.owner === this.activePlayer) {
+          this.doPlayerPass(this.activePlayer, false, isFly);
+        } else {
+          this.switchCursorToClosest();
+        }
+      });
+    }
+
+    // THROUGHボタン
+    const btnThru = document.getElementById('btn-through');
+    if (btnThru) {
+      btnThru.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (window.SoundFX) window.SoundFX.unlock();
+        btnThru.classList.add('pressed');
+        if (this.state !== 'playing' || !this.activePlayer) return;
+        if (this.ball.owner === this.activePlayer) {
+          this.doPlayerPass(this.activePlayer, true, false);
+        }
+      });
+      btnThru.addEventListener('pointerup', () => btnThru.classList.remove('pressed'));
+    }
+
+    // SHOOTボタン（下フリックでコントロールカーブ！）
+    const btnShoot = document.getElementById('btn-shoot');
+    if (btnShoot) {
+      let startY = 0;
+      btnShoot.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (window.SoundFX) window.SoundFX.unlock();
+        startY = e.clientY;
+        btnShoot.classList.add('pressed');
+      });
+      btnShoot.addEventListener('pointerup', (e) => {
+        btnShoot.classList.remove('pressed');
+        if (this.state !== 'playing' || !this.activePlayer) return;
+        const isCurve = (e.clientY - startY) > 24;
+        if (this.ball.owner === this.activePlayer) {
+          this.doPlayerShoot(this.activePlayer, isCurve);
+        } else {
+          this.doPlayerSlide(this.activePlayer);
+        }
+      });
+    }
+
+    // DASHボタン
+    const btnDash = document.getElementById('btn-dash');
+    if (btnDash) {
+      btnDash.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        this.touchDash = true;
+        btnDash.classList.add('pressed');
+      });
+      const endDash = () => {
+        this.touchDash = false;
+        btnDash.classList.remove('pressed');
+      };
+      btnDash.addEventListener('pointerup', endDash);
+      btnDash.addEventListener('pointercancel', endDash);
+      btnDash.addEventListener('pointerleave', endDash);
+    }
+  },
+
   getInputDir() {
+    if (this.touchVec.active) {
+      return { x: this.touchVec.x, z: this.touchVec.z, moving: true };
+    }
     let x = 0, z = 0;
     if (this.keys['ArrowLeft'] || this.keys['KeyA']) x -= 1;
     if (this.keys['ArrowRight'] || this.keys['KeyD']) x += 1;
@@ -87,27 +224,24 @@ const GameApp = {
     const hasBall = this.ball.owner === p;
 
     if (code === 'Space' || code === 'KeyX') {
-      if (hasBall) {
-        this.doPlayerPass(p, false);
-      } else {
-        this.switchCursorToClosest();
-      }
+      if (hasBall) this.doPlayerPass(p, false, false);
+      else this.switchCursorToClosest();
       return;
     }
-
     if (code === 'KeyC' || code === 'KeyQ') {
-      if (hasBall) {
-        this.doPlayerPass(p, true);
-      }
+      if (hasBall) this.doPlayerPass(p, true, false);
       return;
     }
-
+    if (code === 'KeyF') {
+      if (hasBall) this.doPlayerPass(p, false, true);
+      return;
+    }
     if (code === 'KeyZ' || code === 'Enter') {
-      if (hasBall) {
-        this.doPlayerShoot(p);
-      } else {
-        this.doPlayerSlide(p);
-      }
+      if (hasBall) this.doPlayerShoot(p, false);
+      else this.doPlayerSlide(p);
+    }
+    if (code === 'KeyV') {
+      if (hasBall) this.doPlayerShoot(p, true);
     }
   },
 
@@ -171,7 +305,7 @@ const GameApp = {
       const baseZ = isHome ? slot.z : -slot.z;
       const phys = (window.PLAYER_UTILS && data.id)
         ? window.PLAYER_UTILS.computePhysics(data)
-        : { maxSpeed: isHome ? 9.4 : 9.6, accelRate: 13.0, kickSpeed: 33.5, curlPower: 1.15, bodyStrength: 1.0 };
+        : { maxSpeed: isHome ? 9.6 : 9.8, accelRate: 13.5, kickSpeed: 38.0, curlPower: 1.25, bodyStrength: 1.0 };
 
       return {
         id: data.id || `${team}_${idx}`,
@@ -252,12 +386,14 @@ const GameApp = {
     this.resetKickoff('home');
     this.state = 'playing';
 
+    this.setTouchVisible(true);
     window.MatchHUD.show();
     window.MatchHUD.showBanner('KICK OFF!', 1.2, '#38bdf8');
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
-  doPlayerPass(p, isThrough) {
+  // パス強化＋フライパス対応
+  doPlayerPass(p, isThrough, isFly = false) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
     const dirZ = inp.moving ? inp.z : p.facingZ;
@@ -270,44 +406,50 @@ const GameApp = {
       const dx = m.x - p.x;
       const dz = m.z - p.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 2.0 || dist > 45) continue;
+      if (dist < 2.0 || dist > 55) continue;
       const dot = (dx * dirX + dz * dirZ) / dist;
-      const score = dot * 2.2 - dist * 0.025;
+      const score = dot * 2.2 - dist * 0.022;
       if (score > bestScore) { bestScore = score; bestMate = m; }
     }
 
-    const targetX = bestMate ? bestMate.x + (isThrough ? 7.5 : 0.5) : p.x + dirX * 16;
-    const targetZ = bestMate ? bestMate.z : p.z + dirZ * 16;
+    const targetX = bestMate ? bestMate.x + (isThrough ? 9.5 : (isFly ? 4.0 : 0.8)) : p.x + dirX * 22;
+    const targetZ = bestMate ? bestMate.z : p.z + dirZ * 22;
     const passDist = Math.hypot(targetX - p.x, targetZ - p.z);
 
     window.PhysicsEngine.kickBall(this.ball, p, targetX, targetZ, {
-      speed: Math.min(34, 21 + passDist * 0.35),
-      loftY: isThrough ? 1.1 : 0.3
+      speed: isFly ? Math.min(42, 29 + passDist * 0.35) : Math.min(44, 30 + passDist * 0.42),
+      loftY: isFly ? 6.8 : (isThrough ? 1.4 : 0.35)
     });
-    if (window.SoundFX) window.SoundFX.playKick(isThrough ? 0.72 : 0.52);
+    if (isFly) window.MatchHUD.showBanner('FLY PASS!', 0.65, '#4ade80');
+    if (window.SoundFX) window.SoundFX.playKick(isFly ? 0.82 : (isThrough ? 0.78 : 0.62));
 
     if (bestMate) {
       this.activePlayer = bestMate;
     }
   },
 
-  doPlayerShoot(p) {
+  // シュート強化＋コントロールカーブ対応
+  doPlayerShoot(p, isCurve = false) {
     const P = window.PITCH_CONST;
     const inp = this.getInputDir();
     const goalX = P.HALF_W;
     let targetZ = 0;
-    if (inp.z < -0.2) targetZ = -2.8;
-    else if (inp.z > 0.2) targetZ = 2.8;
-    else targetZ = p.z >= 0 ? -2.4 : 2.4;
+    if (inp.z < -0.2) targetZ = -3.1;
+    else if (inp.z > 0.2) targetZ = 3.1;
+    else targetZ = p.z >= 0 ? -2.8 : 2.8;
 
-    const curve = Math.abs(p.z) > 6 ? (p.z > 0 ? -0.68 : 0.68) : 0;
+    const curve = isCurve
+      ? (p.z >= 0 ? -1.45 : 1.45)
+      : (Math.abs(p.z) > 6 ? (p.z > 0 ? -0.68 : 0.68) : 0);
 
+    const baseKick = p.phys ? p.phys.kickSpeed : 38;
     window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
-      speed: p.phys ? p.phys.kickSpeed * 1.04 : 35,
-      loftY: 2.4 + Math.random() * 1.6,
+      speed: isCurve ? baseKick * 1.18 : baseKick * 1.32,
+      loftY: isCurve ? 3.2 : (2.2 + Math.random() * 1.4),
       curve,
-      topSpin: 0.5
+      topSpin: isCurve ? 0.9 : 0.55
     });
+    if (isCurve) window.MatchHUD.showBanner('CURVE SHOT!', 0.7, '#f87171');
     if (window.SoundFX) window.SoundFX.playKick(1.0);
   },
 
@@ -317,8 +459,8 @@ const GameApp = {
     const dirX = inp.moving ? inp.x : p.facingX;
     const dirZ = inp.moving ? inp.z : p.facingZ;
     p.slideTimer = 0.34;
-    p.slideVx = dirX * 15.5;
-    p.slideVz = dirZ * 15.5;
+    p.slideVx = dirX * 17.5;
+    p.slideVz = dirZ * 17.5;
   },
 
   switchCursorToClosest() {
@@ -338,10 +480,10 @@ const GameApp = {
 
   checkLooseBallPickup() {
     if (this.ball.owner || this.ball.kickIgnoreTimer > 0 || this.ball.inGoalNet) return;
-    if (this.ball.y > 1.55) return;
+    if (this.ball.y > 1.75) return;
 
     let closest = null;
-    let bestD = 1.25;
+    let bestD = 1.3;
     for (let i = 0; i < this.allPlayers.length; i++) {
       const p = this.allPlayers[i];
       const d = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
@@ -369,6 +511,7 @@ const GameApp = {
 
     if (this.isGoldenGoal) {
       this.state = 'result';
+      this.setTouchVisible(false);
       setTimeout(() => {
         window.MatchHUD.hide();
         window.GameMenu.showResult(this.scoreHome, this.scoreAway);
@@ -396,6 +539,7 @@ const GameApp = {
           if (window.SoundFX) window.SoundFX.playWhistle(false);
         } else {
           this.state = 'result';
+          this.setTouchVisible(false);
           if (window.SoundFX) window.SoundFX.playWhistle(true);
           window.MatchHUD.hide();
           window.GameMenu.showResult(this.scoreHome, this.scoreAway);
@@ -404,12 +548,12 @@ const GameApp = {
 
       if (this.activePlayer) {
         const inp = this.getInputDir();
-        const isDash = (this.keys['ShiftLeft'] || this.keys['ShiftRight']) && inp.moving && this.activePlayer.stamina > 0.05;
+        const isDash = (this.touchDash || this.keys['ShiftLeft'] || this.keys['ShiftRight']) && inp.moving && this.activePlayer.stamina > 0.05;
         if (isDash) this.activePlayer.stamina = Math.max(0, this.activePlayer.stamina - dt * 0.22);
         else this.activePlayer.stamina = Math.min(1, this.activePlayer.stamina + dt * 0.14);
 
-        const maxSpd = this.activePlayer.phys ? this.activePlayer.phys.maxSpeed : 9.4;
-        const speedMult = isDash ? 1.18 : 0.94;
+        const maxSpd = this.activePlayer.phys ? this.activePlayer.phys.maxSpeed : 9.6;
+        const speedMult = isDash ? 1.22 : 0.96;
         window.AITactics.steerPlayer(
           this.activePlayer,
           inp.x * maxSpd * speedMult,
