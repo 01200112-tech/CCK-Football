@@ -1,5 +1,5 @@
 // =========================================================
-// engine/physics3d.js（ゴール拡大・激曲がりカーブ・完全版）
+// engine/physics3d.js（カーブ暴走修正・ゴール拡大・完全版）
 // =========================================================
 
 window.PITCH_CONST = {
@@ -7,8 +7,8 @@ window.PITCH_CONST = {
   H: 68.0,
   HALF_W: 52.5,
   HALF_H: 34.0,
-  GOAL_W: 10.5,      // 7.32 → 10.5 に拡大！
-  GOAL_H: 3.2,       // 2.44 → 3.2 に拡大！
+  GOAL_W: 10.5,      // 拡大ゴール幅
+  GOAL_H: 3.2,       // 拡大ゴール高さ
   GOAL_DEPTH: 2.2,
   BALL_R: 0.22
 };
@@ -16,11 +16,11 @@ window.PITCH_CONST = {
 window.PHYSICS_CONST = {
   GRAVITY: 9.81 * 1.35,
   AIR_DRAG: 0.012,
-  MAGNUS_COEFF: 0.95, // ギュンッと曲がる！
+  MAGNUS_COEFF: 0.28, // ★暴走していた 0.95 から適正値 0.28 に修正！
   GRASS_BOUNCE: 0.58,
   GRASS_FRICTION: 0.84,
   ROLL_DRAG: 0.68,
-  SPIN_DECAY_AIR: 0.35,
+  SPIN_DECAY_AIR: 0.45,
   SPIN_DECAY_GRASS: 2.0,
   POST_BOUNCE: 0.78
 };
@@ -80,16 +80,18 @@ window.PhysicsEngine = {
       ball.vz *= factor;
     }
 
-    // 2. マグヌス効果（スピンによるカーブ・ドライブ）
+    // 2. マグヌス効果（綺麗に曲がって枠内に収まるように上限付き）
     const inAir = ball.y > P.BALL_R + 0.03;
     if (inAir && speed > 1.0) {
-      const magnusX = (-ball.vz * ball.spinY) * C.MAGNUS_COEFF * dt;
-      const magnusZ = (ball.vx * ball.spinY) * C.MAGNUS_COEFF * dt;
-      ball.vx += magnusX;
-      ball.vz += magnusZ;
+      const effSpeed = Math.min(36, speed); // 爆速でも横へ吹き飛ばない
+      const nx = ball.vx / speed;
+      const nz = ball.vz / speed;
+      const magnusForce = ball.spinY * effSpeed * C.MAGNUS_COEFF * dt;
+      ball.vx += -nz * magnusForce;
+      ball.vz += nx * magnusForce;
 
-      const horizSpeed = Math.hypot(ball.vx, ball.vz);
-      ball.vy -= ball.spinX * horizSpeed * (C.MAGNUS_COEFF * 0.45) * dt;
+      const horizSpeed = Math.min(36, Math.hypot(ball.vx, ball.vz));
+      ball.vy -= ball.spinX * horizSpeed * (C.MAGNUS_COEFF * 0.4) * dt;
     }
 
     // 3. 重力
@@ -196,8 +198,8 @@ window.PhysicsEngine = {
     ball.vy = loftY;
 
     const curlMult = (kicker && kicker.phys) ? kicker.phys.curlPower : 1.0;
-    ball.spinY = curve * curlMult * 2.4;
-    ball.spinX = topSpin * 2.2;
+    ball.spinY = curve * curlMult * 1.4;
+    ball.spinX = topSpin * 1.5;
     ball.spinZ = 0;
   },
 
