@@ -1,5 +1,5 @@
 // =========================================================
-// engine/renderer3d.js（本家イーフト比率・立体拡大ゴール完全版）
+// engine/renderer3d.js（パス先ターゲットリング・1.2倍コート・高品質選手モデル・完全版）
 // =========================================================
 
 window.Renderer3D = {
@@ -8,6 +8,7 @@ window.Renderer3D = {
   renderer: null,
   ballMesh: null,
   cursorMesh: null,
+  passTargetMesh: null, // ★パス先の丸いマーク
   playerMeshes: new Map(),
 
   init(containerId = 'game-canvas-wrap') {
@@ -15,17 +16,14 @@ window.Renderer3D = {
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
-    // 1. シーン作成
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0b1622);
-    this.scene.fog = new THREE.Fog(0x0b1622, 85, 190);
+    this.scene.fog = new THREE.Fog(0x0b1622, 105, 240);
 
-    // 2. カメラ（ダイナミックワイド：少し引きのテレビ中継アングル）
-    this.camera = new THREE.PerspectiveCamera(44, width / height, 0.5, 300);
-    this.camera.position.set(0, 28, 42);
+    this.camera = new THREE.PerspectiveCamera(44, width / height, 0.5, 360);
+    this.camera.position.set(0, 30, 46);
     this.camera.lookAt(0, 0, 0);
 
-    // 3. レンダラー
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -34,30 +32,29 @@ window.Renderer3D = {
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
 
-    // 4. スタジアム照明
-    const ambient = new THREE.AmbientLight(0xdbeafe, 0.62);
+    const ambient = new THREE.AmbientLight(0xdbeafe, 0.65);
     this.scene.add(ambient);
 
     const sunLight = new THREE.DirectionalLight(0xffffff, 0.95);
-    sunLight.position.set(35, 65, 38);
+    sunLight.position.set(42, 75, 45);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
     sunLight.shadow.camera.near = 10;
-    sunLight.shadow.camera.far = 160;
-    const d = 62;
+    sunLight.shadow.camera.far = 200;
+    const d = 76;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
     sunLight.shadow.camera.bottom = -d;
     this.scene.add(sunLight);
 
-    // 5. ピッチ・ゴール・ボール・カーソル生成
     this.buildPitch();
     this.buildGoal(-window.PITCH_CONST.HALF_W, 1);
     this.buildGoal(window.PITCH_CONST.HALF_W, -1);
     this.buildBall();
     this.buildCursor();
+    this.buildPassTarget(); // ★パス先の丸いマーク生成
 
     window.addEventListener('resize', () => this.onResize(container));
   },
@@ -74,20 +71,20 @@ window.Renderer3D = {
   buildPitch() {
     const P = window.PITCH_CONST;
     const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 664;
+    canvas.width = 1280;
+    canvas.height = 830;
     const ctx = canvas.getContext('2d');
 
-    const stripes = 18;
+    const stripes = 20;
     const sw = canvas.width / stripes;
     for (let i = 0; i < stripes; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#1f7a38' : '#248740';
+      ctx.fillStyle = i % 2 === 0 ? '#1d7536' : '#23853f';
       ctx.fillRect(i * sw, 0, sw + 1, canvas.height);
     }
 
     ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-    ctx.lineWidth = 4;
-    const padX = 24, padY = 22;
+    ctx.lineWidth = 5;
+    const padX = 30, padY = 26;
     const pw = canvas.width - padX * 2;
     const ph = canvas.height - padY * 2;
 
@@ -97,11 +94,15 @@ window.Renderer3D = {
     ctx.lineTo(canvas.width / 2, canvas.height - padY);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(canvas.width / 2, canvas.height / 2, 85, 0, Math.PI * 2);
+    ctx.arc(canvas.width / 2, canvas.height / 2, 92, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.beginPath();
+    ctx.arc(canvas.width / 2, canvas.height / 2, 6, 0, Math.PI * 2);
+    ctx.fill();
 
-    const penW = 152, penH = 380;
-    const goalAreaW = 54, goalAreaH = 180;
+    const penW = 168, penH = 420;
+    const goalAreaW = 60, goalAreaH = 200;
     ctx.strokeRect(padX, (canvas.height - penH) / 2, penW, penH);
     ctx.strokeRect(canvas.width - padX - penW, (canvas.height - penH) / 2, penW, penH);
     ctx.strokeRect(padX, (canvas.height - goalAreaH) / 2, goalAreaW, goalAreaH);
@@ -109,7 +110,7 @@ window.Renderer3D = {
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.anisotropy = 8;
-    const geo = new THREE.PlaneGeometry(P.W + 6, P.H + 6);
+    const geo = new THREE.PlaneGeometry(P.W + 8, P.H + 8);
     const mat = new THREE.MeshLambertMaterial({ map: tex });
     const pitch = new THREE.Mesh(geo, mat);
     pitch.rotation.x = -Math.PI / 2;
@@ -117,7 +118,6 @@ window.Renderer3D = {
     this.scene.add(pitch);
   },
 
-  // 物理判定と完全一致する立体ゴール（背面・両サイド・天井ネット付き）
   buildGoal(goalX, inwardDir) {
     const P = window.PITCH_CONST;
     const group = new THREE.Group();
@@ -128,7 +128,6 @@ window.Renderer3D = {
     const goalD = P.GOAL_DEPTH;
     const halfW = goalW / 2;
 
-    // 左・右ゴールポスト
     const postGeo = new THREE.CylinderGeometry(postR, postR, goalH, 12);
     const p1 = new THREE.Mesh(postGeo, postMat);
     p1.position.set(0, goalH / 2, -halfW);
@@ -136,29 +135,24 @@ window.Renderer3D = {
     const p2 = p1.clone();
     p2.position.z = halfW;
 
-    // クロスバー
     const barGeo = new THREE.CylinderGeometry(postR, postR, goalW + postR * 2, 12);
     const bar = new THREE.Mesh(barGeo, postMat);
     bar.rotation.x = Math.PI / 2;
     bar.position.set(0, goalH, 0);
     bar.castShadow = true;
 
-    // ネット素材
     const netMat = new THREE.MeshBasicMaterial({
-      color: 0xe2e8f0, wireframe: true, transparent: true, opacity: 0.32, side: THREE.DoubleSide
+      color: 0xe2e8f0, wireframe: true, transparent: true, opacity: 0.34, side: THREE.DoubleSide
     });
 
-    // 背面ネット
     const backNet = new THREE.Mesh(new THREE.PlaneGeometry(goalW, goalH, 12, 5), netMat);
     backNet.rotation.y = Math.PI / 2;
     backNet.position.set(-inwardDir * goalD, goalH / 2, 0);
 
-    // 天井ネット
     const topNet = new THREE.Mesh(new THREE.PlaneGeometry(goalD, goalW, 4, 12), netMat);
     topNet.rotation.x = Math.PI / 2;
     topNet.position.set(-inwardDir * (goalD / 2), goalH, 0);
 
-    // サイドネット（北・南）
     const sideNetGeo = new THREE.PlaneGeometry(goalD, goalH, 4, 5);
     const sideNet1 = new THREE.Mesh(sideNetGeo, netMat);
     sideNet1.position.set(-inwardDir * (goalD / 2), goalH / 2, -halfW);
@@ -170,11 +164,36 @@ window.Renderer3D = {
     this.scene.add(group);
   },
 
+  createBallTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    ctx.fillStyle = '#111827';
+    const spots = [
+      [32, 32], [96, 32], [160, 32], [224, 32],
+      [64, 64], [128, 64], [192, 64],
+      [32, 96], [96, 96], [160, 96], [224, 96]
+    ];
+    for (const [x, y] of spots) {
+      ctx.beginPath();
+      ctx.arc(x, y, 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return new THREE.CanvasTexture(c);
+  },
+
   buildBall() {
-    // 本家イーフト比率に寄せて少し引き締め（1.45 -> 1.15）
-    const visualR = window.PITCH_CONST.BALL_R * 1.15;
-    const geo = new THREE.SphereGeometry(visualR, 20, 20);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 });
+    const visualR = window.PITCH_CONST.BALL_R * 1.18;
+    const geo = new THREE.SphereGeometry(visualR, 24, 24);
+    const mat = new THREE.MeshStandardMaterial({
+      map: this.createBallTexture(),
+      roughness: 0.32,
+      metalness: 0.05
+    });
     this.ballMesh = new THREE.Mesh(geo, mat);
     this.ballMesh.castShadow = true;
     this.ballMesh.position.set(0, visualR, 0);
@@ -182,23 +201,34 @@ window.Renderer3D = {
   },
 
   buildCursor() {
-    const geo = new THREE.RingGeometry(0.95, 1.25, 28);
-    const mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+    const geo = new THREE.RingGeometry(0.95, 1.28, 32);
+    const mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.92 });
     this.cursorMesh = new THREE.Mesh(geo, mat);
     this.cursorMesh.rotation.x = -Math.PI / 2;
     this.cursorMesh.position.y = 0.06;
     this.scene.add(this.cursorMesh);
   },
 
+  // ★パスを受ける相手の足元に出す黄色い丸いターゲットリング
+  buildPassTarget() {
+    const geo = new THREE.RingGeometry(0.85, 1.22, 32);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+    this.passTargetMesh = new THREE.Mesh(geo, mat);
+    this.passTargetMesh.rotation.x = -Math.PI / 2;
+    this.passTargetMesh.position.y = 0.07;
+    this.passTargetMesh.visible = false;
+    this.scene.add(this.passTargetMesh);
+  },
+
   getKitColors(player) {
     if (player.role === 'gk') {
       return player.team === 'home'
-        ? { shirt: 0xfacc15, shorts: 0x1e293b }
-        : { shirt: 0x10b981, shorts: 0x064e3b };
+        ? { shirt: 0xfacc15, accent: 0x1e293b, shorts: 0x1e293b, sock: 0xfacc15, glove: 0xffffff }
+        : { shirt: 0x10b981, accent: 0x064e3b, shorts: 0x064e3b, sock: 0x10b981, glove: 0xf8fafc };
     }
     return player.team === 'home'
-      ? { shirt: 0x2563eb, shorts: 0xf8fafc }
-      : { shirt: 0xdc2626, shorts: 0x111827 };
+      ? { shirt: 0x2563eb, accent: 0xffffff, shorts: 0xf8fafc, sock: 0x1d4ed8, glove: null }
+      : { shirt: 0xdc2626, accent: 0x111827, shorts: 0x111827, sock: 0xb91c1c, glove: null };
   },
 
   createPlayerMesh(player) {
@@ -208,53 +238,74 @@ window.Renderer3D = {
     const hScale = player.height ? Math.max(0.88, Math.min(1.16, player.height / 180)) : 1.0;
     const wScale = player.weight ? Math.max(0.88, Math.min(1.18, player.weight / 75)) : 1.0;
 
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.7 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: kit.shirt, roughness: 0.55 });
-    const shortsMat = new THREE.MeshStandardMaterial({ color: kit.shorts, roughness: 0.65 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.65 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x1f1916, roughness: 0.85 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: kit.shirt, roughness: 0.48 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: kit.accent, roughness: 0.45 });
+    const shortsMat = new THREE.MeshStandardMaterial({ color: kit.shorts, roughness: 0.6 });
+    const sockMat = new THREE.MeshStandardMaterial({ color: kit.sock, roughness: 0.6 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.15 });
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), skinMat);
-    head.position.y = 1.68;
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.16, 10), skinMat);
+    neck.position.y = 1.54;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 16), skinMat);
+    head.position.y = 1.72;
     head.castShadow = true;
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.23, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+    hair.position.set(0, 1.74, -0.02);
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.28), shirtMat);
-    torso.position.y = 1.22;
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.21, 0.56, 12), shirtMat);
+    torso.scale.set(1.08, 1.0, 0.72);
+    torso.position.y = 1.24;
     torso.castShadow = true;
+    const chestStripe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.09, 0.04), accentMat);
+    chestStripe.position.set(0, 1.32, 0.16);
 
-    const shorts = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.24, 0.27), shortsMat);
-    shorts.position.y = 0.85;
+    const shorts = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.22, 0.24, 12), shortsMat);
+    shorts.scale.set(1.05, 1.0, 0.78);
+    shorts.position.y = 0.88;
     shorts.castShadow = true;
 
-    const armGeo = new THREE.BoxGeometry(0.14, 0.52, 0.14);
-    armGeo.translate(0, -0.22, 0);
-    const leftArm = new THREE.Mesh(armGeo, shirtMat);
-    leftArm.position.set(-0.31, 1.46, 0);
-    leftArm.castShadow = true;
+    const makeArm = (side) => {
+      const armGroup = new THREE.Group();
+      armGroup.position.set(side * 0.29, 1.46, 0);
+      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.10, 10, 10), shirtMat);
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.22, 10), shirtMat);
+      sleeve.position.y = -0.10;
+      sleeve.castShadow = true;
+      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.28, 10), skinMat);
+      forearm.position.y = -0.32;
+      forearm.castShadow = true;
+      const handMat = kit.glove ? new THREE.MeshStandardMaterial({ color: kit.glove, roughness: 0.4 }) : skinMat;
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(kit.glove ? 0.078 : 0.058, 8, 8), handMat);
+      hand.position.y = -0.47;
+      armGroup.add(shoulder, sleeve, forearm, hand);
+      return armGroup;
+    };
+    const leftArm = makeArm(-1);
+    const rightArm = makeArm(1);
 
-    const rightArm = new THREE.Mesh(armGeo, shirtMat);
-    rightArm.position.set(0.31, 1.46, 0);
-    rightArm.castShadow = true;
+    const makeLeg = (side) => {
+      const legGroup = new THREE.Group();
+      legGroup.position.set(side * 0.115, 0.78, 0);
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.082, 0.34, 10), shortsMat);
+      thigh.position.y = -0.15;
+      thigh.castShadow = true;
+      const knee = new THREE.Mesh(new THREE.SphereGeometry(0.078, 8, 8), skinMat);
+      knee.position.y = -0.34;
+      const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.062, 0.36, 10), sockMat);
+      calf.position.y = -0.52;
+      calf.castShadow = true;
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.28), bootMat);
+      boot.position.set(0, -0.71, 0.05);
+      boot.castShadow = true;
+      legGroup.add(thigh, knee, calf, boot);
+      return legGroup;
+    };
+    const leftLeg = makeLeg(-1);
+    const rightLeg = makeLeg(1);
 
-    const legGeo = new THREE.BoxGeometry(0.17, 0.72, 0.18);
-    legGeo.translate(0, -0.34, 0);
-    const leftLeg = new THREE.Mesh(legGeo, skinMat);
-    leftLeg.position.set(-0.12, 0.74, 0);
-    leftLeg.castShadow = true;
-
-    const rightLeg = new THREE.Mesh(legGeo, skinMat);
-    rightLeg.position.set(0.12, 0.74, 0);
-    rightLeg.castShadow = true;
-
-    const bootGeo = new THREE.BoxGeometry(0.18, 0.10, 0.28);
-    const leftBoot = new THREE.Mesh(bootGeo, bootMat);
-    leftBoot.position.set(0, -0.68, 0.05);
-    leftLeg.add(leftBoot);
-
-    const rightBoot = new THREE.Mesh(bootGeo, bootMat);
-    rightBoot.position.set(0, -0.68, 0.05);
-    rightLeg.add(rightBoot);
-
-    group.add(head, torso, shorts, leftArm, rightArm, leftLeg, rightLeg);
+    group.add(neck, head, hair, torso, chestStripe, shorts, leftArm, rightArm, leftLeg, rightLeg);
     group.scale.set(wScale, hScale, wScale);
 
     group.userData = { leftArm, rightArm, leftLeg, rightLeg };
@@ -282,8 +333,14 @@ window.Renderer3D = {
     }
 
     if (p.slideTimer > 0) {
-      mesh.rotation.x = -0.78;
+      mesh.rotation.x = -0.82;
       mesh.position.y = 0.22;
+      return;
+    }
+    if (p.headerTimer > 0) {
+      // ★ヘディング時はグッと前に飛び込むモーション
+      mesh.rotation.x = 0.42;
+      mesh.position.y = 0.45;
       return;
     }
     mesh.rotation.x = 0;
@@ -291,7 +348,7 @@ window.Renderer3D = {
     const spd = Math.hypot(p.vx || 0, p.vz || 0);
     const { leftArm, rightArm, leftLeg, rightLeg } = mesh.userData;
     if (spd > 0.35) {
-      const swing = Math.sin(p.runCycle || 0) * Math.min(0.85, spd * 0.085);
+      const swing = Math.sin(p.runCycle || 0) * Math.min(0.88, spd * 0.095);
       leftLeg.rotation.x = swing;
       rightLeg.rotation.x = -swing;
       leftArm.rotation.x = -swing * 0.85;
@@ -306,14 +363,14 @@ window.Renderer3D = {
 
   updateBallVisual(ball, dt) {
     if (!this.ballMesh) return;
-    const visualR = window.PITCH_CONST.BALL_R * 1.15;
+    const visualR = window.PITCH_CONST.BALL_R * 1.18;
     this.ballMesh.position.set(ball.x, Math.max(visualR, ball.y), ball.z);
 
     const spd = Math.hypot(ball.vx || 0, ball.vz || 0);
     if (spd > 0.1 || Math.abs(ball.spinY || 0) > 0.1) {
-      this.ballMesh.rotation.z -= (ball.vx || 0) * dt * 1.4;
-      this.ballMesh.rotation.x += (ball.vz || 0) * dt * 1.4;
-      this.ballMesh.rotation.y += (ball.spinY || 0) * dt * 2.0;
+      this.ballMesh.rotation.z -= (ball.vx || 0) * dt * 1.5;
+      this.ballMesh.rotation.x += (ball.vz || 0) * dt * 1.5;
+      this.ballMesh.rotation.y += (ball.spinY || 0) * dt * 2.2;
     }
   },
 
@@ -329,27 +386,39 @@ window.Renderer3D = {
     this.cursorMesh.scale.set(pulse, pulse, 1);
   },
 
+  updatePassTarget(targetPlayer, timeSec) {
+    if (!this.passTargetMesh) return;
+    if (!targetPlayer) {
+      this.passTargetMesh.visible = false;
+      return;
+    }
+    this.passTargetMesh.visible = true;
+    this.passTargetMesh.position.set(targetPlayer.x, 0.07, targetPlayer.z);
+    const pulse = 1.0 + Math.sin(timeSec * 9.0) * 0.12;
+    this.passTargetMesh.scale.set(pulse, pulse, 1);
+  },
+
   updateCamera(ball, dt) {
     if (!this.camera) return;
 
-    const isNearGoal = Math.abs(ball.x) > 30;
-    const camHeight = isNearGoal ? 22.0 : 27.5;
-    const camDistZ = isNearGoal ? 34.0 : 41.5;
+    const isNearGoal = Math.abs(ball.x) > 38;
+    const camHeight = isNearGoal ? 23.0 : 29.5;
+    const camDistZ = isNearGoal ? 36.0 : 45.0;
 
-    const targetCamX = Math.max(-36, Math.min(36, ball.x * 0.72));
-    const targetCamZ = Math.max(-14, Math.min(18, ball.z * 0.45)) + camDistZ;
+    const targetCamX = Math.max(-44, Math.min(44, ball.x * 0.72));
+    const targetCamZ = Math.max(-18, Math.min(22, ball.z * 0.45)) + camDistZ;
 
     const lerpRate = Math.min(1, dt * 4.2);
     this.camera.position.x += (targetCamX - this.camera.position.x) * lerpRate;
     this.camera.position.y += (camHeight - this.camera.position.y) * lerpRate;
     this.camera.position.z += (targetCamZ - this.camera.position.z) * lerpRate;
 
-    const lookX = Math.max(-44, Math.min(44, ball.x * 0.85));
-    const lookZ = Math.max(-18, Math.min(18, ball.z * 0.55));
+    const lookX = Math.max(-52, Math.min(52, ball.x * 0.85));
+    const lookZ = Math.max(-22, Math.min(22, ball.z * 0.55));
     this.camera.lookAt(lookX, 0.5, lookZ);
   },
 
-  renderFrame(players, ball, activePlayer, dt, timeSec = 0) {
+  renderFrame(players, ball, activePlayer, dt, timeSec = 0, passTargetPlayer = null) {
     if (!this.renderer || !this.scene || !this.camera) return;
 
     for (let i = 0; i < players.length; i++) {
@@ -357,6 +426,7 @@ window.Renderer3D = {
     }
     this.updateBallVisual(ball, dt);
     this.updateCursor(activePlayer, timeSec);
+    this.updatePassTarget(passTargetPlayer, timeSec);
     this.updateCamera(ball, dt);
 
     this.renderer.render(this.scene, this.camera);
