@@ -1,225 +1,186 @@
 // =========================================================
-// engine/ai_tactics.js（パス先読み・裏抜け強化・スライディング調整版）
+// engine/ai_tactics.js（GK手動操作対応・マッチアップ対応・完全版）
 // =========================================================
 
 window.AITactics = {
-  getClosestPlayer(players, tx, tz) {
+  getClosestPlayer(players, x, z) {
     let best = null;
-    let bestDist = Infinity;
+    let bestD = Infinity;
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
-      const d = Math.hypot(p.x - tx, p.z - tz);
-      if (d < bestDist) {
-        bestDist = d;
-        best = p;
-      }
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < bestD) { bestD = d; best = p; }
     }
     return best;
   },
 
-  steerPlayer(p, targetVx, targetVz, dt, ball) {
+  steerPlayer(p, targetVx, targetVz, dt, ball = null) {
     const P = window.PITCH_CONST;
+    if (p.slideCooldown > 0) p.slideCooldown = Math.max(0, p.slideCooldown - dt);
 
-    // スライディングのクールダウン減少
-    if (p.slideCooldown && p.slideCooldown > 0) {
-      p.slideCooldown = Math.max(0, p.slideCooldown - dt);
-    }
-
-    if (p.slideTimer && p.slideTimer > 0) {
+    if (p.slideTimer > 0) {
       p.slideTimer -= dt;
+      p.x += p.slideVx * dt;
+      p.z += p.slideVz * dt;
       p.vx = p.slideVx;
       p.vz = p.slideVz;
-      p.x += p.vx * dt;
-      p.z += p.vz * dt;
-      p.slideVx *= Math.pow(0.22, dt);
-      p.slideVz *= Math.pow(0.22, dt);
+      p.slideVx *= Math.pow(0.18, dt);
+      p.slideVz *= Math.pow(0.18, dt);
 
-      // 奪取範囲を 1.85 -> 1.25 に調整（しっかり当てないと取れない）
       if (ball && ball.owner && ball.owner.team !== p.team) {
-        if (Math.hypot(p.x - ball.x, p.z - ball.z) < 1.25) {
+        const d = Math.hypot(ball.x - p.x, ball.z - p.z);
+        if (d < 1.55) {
           ball.owner = p;
-          ball.vx = 0;
-          ball.vz = 0;
+          ball.vx = 0; ball.vy = 0; ball.vz = 0;
         }
       }
     } else {
-      const accel = p.phys ? p.phys.accelRate : 13.0;
-      const rate = Math.min(1, accel * dt);
-      p.vx += (targetVx - p.vx) * rate;
-      p.vz += (targetVz - p.vz) * rate;
+      const accel = p.phys ? p.phys.accelRate : 13.5;
+      const lerp = Math.min(1, accel * dt);
+      p.vx += (targetVx - p.vx) * lerp;
+      p.vz += (targetVz - p.vz) * lerp;
       p.x += p.vx * dt;
       p.z += p.vz * dt;
-    }
 
-    p.x = Math.max(-P.HALF_W - 1.5, Math.min(P.HALF_W + 1.5, p.x));
-    p.z = Math.max(-P.HALF_H - 1.5, Math.min(P.HALF_H + 1.5, p.z));
-
-    const spd = Math.hypot(p.vx, p.vz);
-    if (spd > 0.35) {
-      p.facingX = p.vx / spd;
-      p.facingZ = p.vz / spd;
-      p.runCycle = (p.runCycle || 0) + spd * dt * 1.4;
-    }
-  },
-
-  // ゴールキーパー
-  updateGK(gk, ball, dt, isHome) {
-    const P = window.PITCH_CONST;
-    const goalX = isHome ? -P.HALF_W + 1.8 : P.HALF_W - 1.8;
-    const predictedZ = ball.z + (ball.owner ? 0 : ball.vz * 0.14);
-    const targetZ = Math.max(-4.1, Math.min(4.1, predictedZ * 0.92));
-    const dx = goalX - gk.x;
-    const dz = targetZ - gk.z;
-    const dist = Math.hypot(dx, dz);
-    const spd = Math.min(13.5, dist * 8.5);
-    this.steerPlayer(gk, dist > 0.08 ? (dx / dist) * spd : 0, dist > 0.08 ? (dz / dist) * spd : 0, dt, ball);
-
-    if (!ball.owner && !ball.inGoalNet && ball.y < 2.8) {
-      const distToBall = Math.hypot(gk.x - ball.x, gk.z - ball.z);
-      const movingTowardGoal = isHome ? ball.vx < -4 : ball.vx > 4;
-      if (distToBall < 1.85 && movingTowardGoal) {
-        ball.owner = gk;
-        ball.vx = 0; ball.vy = 0; ball.vz = 0;
-        if (window.SoundFX) window.SoundFX.playBounce(0.9);
+      const spd = Math.hypot(p.vx, p.vz);
+      if (spd > 0.35 && !p.isMatchUp) {
+        p.facingX = p.vx / spd;
+        p.facingZ = p.vz / spd;
+        p.runCycle = (p.runCycle || 0) + spd * dt * 1.4;
+      } else if (spd > 0.35) {
+        p.runCycle = (p.runCycle || 0) + spd * dt * 1.4;
       }
     }
 
-    if (ball.owner === gk) {
-      gk.aiThinkTimer = (gk.aiThinkTimer || 0.35) - dt;
-      if (gk.aiThinkTimer <= 0) {
-        const kickDirX = isHome ? 1 : -1;
-        window.PhysicsEngine.kickBall(ball, gk, gk.x + kickDirX * 32, (Math.random() - 0.5) * 16, {
-          speed: 34,
-          loftY: 2.8
-        });
-        if (window.SoundFX) window.SoundFX.playKick(0.75);
-        gk.aiThinkTimer = 0.55;
-      }
-    }
+    p.x = Math.max(-P.HALF_W + 0.8, Math.min(P.HALF_W - 0.8, p.x));
+    p.z = Math.max(-P.HALF_H + 0.8, Math.min(P.HALF_H - 0.8, p.z));
   },
 
   updateHomeAI(homePlayers, awayPlayers, activePlayer, ball, dt) {
-    const ballX = ball.x;
-    const hasPossession = ball.owner && ball.owner.team === 'home';
+    const P = window.PITCH_CONST;
+    const hasBallTeam = ball.owner && ball.owner.team === 'home';
 
     for (let i = 0; i < homePlayers.length; i++) {
       const p = homePlayers[i];
-      if (p.role === 'gk') {
-        this.updateGK(p, ball, dt, true);
-        continue;
-      }
-
-      // パス受け待ちタイマーがある選手はボールへ全力で寄る（スルーパスもバッチリ追う）
-      if (p.receiveTimer && p.receiveTimer > 0) {
-        p.receiveTimer = Math.max(0, p.receiveTimer - dt);
-        if (p === activePlayer) continue;
-        const dx = ball.x - p.x;
-        const dz = ball.z - p.z;
-        const dist = Math.hypot(dx, dz);
-        const maxSpd = p.phys ? p.phys.maxSpeed * 1.15 : 10.6;
-        const spd = dist > 0.3 ? Math.min(maxSpd, dist * 4.5) : 0;
-        this.steerPlayer(p, dist > 0.3 ? (dx / dist) * spd : 0, dist > 0.3 ? (dz / dist) * spd : 0, dt, ball);
-        continue;
-      }
-
       if (p === activePlayer) continue;
 
-      let tx = p.baseX + ballX * (hasPossession ? 0.45 : 0.32);
-      let tz = p.baseZ + ball.z * 0.25;
-
-      // 攻撃時はFW/WGが裏のスペースへグッと走り込む
-      if (hasPossession && (p.role === 'cf' || p.role === 'lw' || p.role === 'rw')) {
-        tx = Math.min(47, tx + 17);
+      if (p.role === 'gk') {
+        // ★味方GKがボールを持ったら勝手に蹴らない（activePlayerがGKになる）
+        if (ball.owner === p) {
+          this.steerPlayer(p, 0, 0, dt, ball);
+          continue;
+        }
+        const targetX = -P.HALF_W + 2.2;
+        const targetZ = Math.max(-P.GOAL_W * 0.42, Math.min(P.GOAL_W * 0.42, ball.z * 0.45));
+        const dx = targetX - p.x;
+        const dz = targetZ - p.z;
+        const spd = p.phys ? p.phys.maxSpeed : 7.5;
+        this.steerPlayer(p, Math.max(-spd, Math.min(spd, dx * 3.0)), Math.max(-spd, Math.min(spd, dz * 3.5)), dt, ball);
+        continue;
       }
+
+      const maxSpd = p.phys ? p.phys.maxSpeed : 7.6;
+      if (p.receiveTimer > 0) {
+        p.receiveTimer -= dt;
+        const dx = ball.x - p.x;
+        const dz = ball.z - p.z;
+        const dist = Math.max(0.1, Math.hypot(dx, dz));
+        this.steerPlayer(p, (dx / dist) * maxSpd * 1.05, (dz / dist) * maxSpd * 1.05, dt, ball);
+        continue;
+      }
+
+      let tx = p.baseX + (hasBallTeam ? 10 : -8) + ball.x * 0.25;
+      let tz = p.baseZ + ball.z * 0.2;
+      tx = Math.max(-P.HALF_W + 4, Math.min(P.HALF_W - 4, tx));
+      tz = Math.max(-P.HALF_H + 3, Math.min(P.HALF_H - 3, tz));
 
       const dx = tx - p.x;
       const dz = tz - p.z;
-      const dist = Math.hypot(dx, dz);
-      const maxSpd = p.phys ? p.phys.maxSpeed * 0.96 : 9.0;
-      const spd = dist > 0.5 ? Math.min(maxSpd, dist * 3.2) : 0;
-
-      this.steerPlayer(p, dist > 0.5 ? (dx / dist) * spd : 0, dist > 0.5 ? (dz / dist) * spd : 0, dt, ball);
+      const d = Math.hypot(dx, dz);
+      const moveSpd = d > 1.5 ? Math.min(maxSpd * 0.85, d * 2.2) : 0;
+      const vx = d > 0.2 ? (dx / d) * moveSpd : 0;
+      const vz = d > 0.2 ? (dz / d) * moveSpd : 0;
+      this.steerPlayer(p, vx, vz, dt, ball);
     }
   },
 
-  // CPU戦術AI
   updateAwayCPU(awayPlayers, homePlayers, ball, dt) {
     const P = window.PITCH_CONST;
-    const owner = ball.owner;
-    const cpuHasBall = owner && owner.team === 'away';
-    const chasers = awayPlayers.filter(p => p.role !== 'gk');
-    const sortedByDist = [...chasers].sort(
-      (a, b) => Math.hypot(a.x - ball.x, a.z - ball.z) - Math.hypot(b.x - ball.x, b.z - ball.z)
-    );
-    const firstPresser = sortedByDist[0];
-    const secondPresser = sortedByDist[1];
+    const cpuHasBall = ball.owner && ball.owner.team === 'away';
+    const chaser = !cpuHasBall ? this.getClosestPlayer(awayPlayers.filter(p => p.role !== 'gk'), ball.x, ball.z) : null;
 
     for (let i = 0; i < awayPlayers.length; i++) {
       const p = awayPlayers[i];
+      const maxSpd = p.phys ? p.phys.maxSpeed : 7.8;
+
       if (p.role === 'gk') {
-        this.updateGK(p, ball, dt, false);
+        if (ball.owner === p) {
+          p.aiThinkTimer -= dt;
+          if (p.aiThinkTimer <= 0) {
+            p.aiThinkTimer = 0.65;
+            const mate = awayPlayers.find(m => m.role !== 'gk');
+            if (mate) {
+              window.PhysicsEngine.kickBall(ball, p, mate.x, mate.z, { speed: 28, loftY: 2.2 });
+            }
+          }
+          continue;
+        }
+        const targetX = P.HALF_W - 2.2;
+        const targetZ = Math.max(-P.GOAL_W * 0.42, Math.min(P.GOAL_W * 0.42, ball.z * 0.45));
+        const dx = targetX - p.x;
+        const dz = targetZ - p.z;
+        this.steerPlayer(p, Math.max(-maxSpd, Math.min(maxSpd, dx * 3.0)), Math.max(-maxSpd, Math.min(maxSpd, dz * 3.5)), dt, ball);
         continue;
       }
 
-      if (owner === p) {
-        const goalX = -P.HALF_W;
-        const distToGoal = Math.hypot(goalX - p.x, 0 - p.z);
-
-        p.aiThinkTimer = (p.aiThinkTimer || 0.32) - dt;
-        if (distToGoal < 28) {
-          const targetZ = p.z >= 0 ? -3.1 : 3.1;
-          window.PhysicsEngine.kickBall(ball, p, goalX, targetZ, {
-            speed: p.phys ? p.phys.kickSpeed * 1.18 : 42,
-            loftY: 2.0 + Math.random() * 1.4,
-            curve: p.z > 4 ? 0.72 : (p.z < -4 ? -0.72 : 0)
+      if (ball.owner === p) {
+        // 敵ゴール(-HALF_W)へドリブル・シュート・パス
+        const goalDist = Math.hypot(-P.HALF_W - p.x, -p.z);
+        if (goalDist < 26) {
+          window.PhysicsEngine.kickBall(ball, p, -P.HALF_W, (Math.random() - 0.5) * P.GOAL_W * 0.6, {
+            speed: 38,
+            loftY: 2.2 + Math.random() * 1.4
           });
           if (window.SoundFX) window.SoundFX.playKick(0.95);
-          p.aiThinkTimer = 0.45;
-        } else if (p.aiThinkTimer <= 0 && Math.random() < 0.7) {
-          const forwardMates = awayPlayers.filter(m => m !== p && m.role !== 'gk' && m.x < p.x - 2);
-          if (forwardMates.length > 0) {
-            const mate = forwardMates[Math.floor(Math.random() * forwardMates.length)];
-            window.PhysicsEngine.kickBall(ball, p, mate.x - 3, mate.z, { speed: 32, loftY: 0.5 });
-            if (window.SoundFX) window.SoundFX.playKick(0.65);
-          }
-          p.aiThinkTimer = 0.5;
+          continue;
         }
-
-        const dx = goalX - p.x;
-        const dz = (0 - p.z) * 0.45;
-        const len = Math.hypot(dx, dz) || 1;
-        const spd = p.phys ? p.phys.maxSpeed * 1.04 : 9.8;
-        this.steerPlayer(p, (dx / len) * spd, (dz / len) * spd, dt, ball);
+        p.aiThinkTimer -= dt;
+        if (p.aiThinkTimer <= 0) {
+          p.aiThinkTimer = 0.9;
+          const forwardMate = awayPlayers.find(m => m !== p && m.role !== 'gk' && m.x < p.x - 6);
+          if (forwardMate && Math.random() < 0.45) {
+            window.PhysicsEngine.kickBall(ball, p, forwardMate.x, forwardMate.z, { speed: 30, loftY: 0.4 });
+            continue;
+          }
+        }
+        const dx = -P.HALF_W - p.x;
+        const dz = (0 - p.z) * 0.4;
+        const d = Math.max(0.1, Math.hypot(dx, dz));
+        this.steerPlayer(p, (dx / d) * maxSpd * 0.92, (dz / d) * maxSpd * 0.92, dt, ball);
         continue;
       }
 
-      let tx = p.baseX + ball.x * (cpuHasBall ? 0.42 : 0.34);
-      let tz = p.baseZ + ball.z * 0.28;
-
-      if (!cpuHasBall) {
-        if (p === firstPresser) {
-          tx = ball.x;
-          tz = ball.z;
-          if (owner && Math.hypot(p.x - owner.x, p.z - owner.z) < 1.3) {
-            ball.owner = p;
-            ball.vx = 0; ball.vz = 0;
-          }
-        } else if (p === secondPresser) {
-          tx = (ball.x + P.HALF_W) * 0.5 - 6;
-          tz = ball.z * 0.75;
+      if (p === chaser) {
+        const dx = ball.x - p.x;
+        const dz = ball.z - p.z;
+        const d = Math.max(0.1, Math.hypot(dx, dz));
+        this.steerPlayer(p, (dx / d) * maxSpd * 0.95, (dz / d) * maxSpd * 0.95, dt, ball);
+        if (ball.owner && ball.owner.team === 'home' && d < 1.25) {
+          ball.owner = p;
+          ball.vx = 0; ball.vy = 0; ball.vz = 0;
         }
-      } else if (p.role === 'cf' || p.role === 'lw' || p.role === 'rw') {
-        tx = Math.max(-46, tx - 14);
+        continue;
       }
 
+      let tx = p.baseX + (cpuHasBall ? -10 : 8) + ball.x * 0.25;
+      let tz = p.baseZ + ball.z * 0.2;
+      tx = Math.max(-P.HALF_W + 4, Math.min(P.HALF_W - 4, tx));
+      tz = Math.max(-P.HALF_H + 3, Math.min(P.HALF_H - 3, tz));
       const dx = tx - p.x;
       const dz = tz - p.z;
-      const dist = Math.hypot(dx, dz);
-      const isPresser = (!cpuHasBall && (p === firstPresser || p === secondPresser));
-      const maxSpd = p.phys ? p.phys.maxSpeed * (isPresser ? 1.08 : 0.94) : 9.4;
-      const spd = dist > 0.4 ? Math.min(maxSpd, dist * 3.4) : 0;
-
-      this.steerPlayer(p, dist > 0.4 ? (dx / dist) * spd : 0, dist > 0.4 ? (dz / dist) * spd : 0, dt, ball);
+      const d = Math.hypot(dx, dz);
+      const moveSpd = d > 1.5 ? Math.min(maxSpd * 0.85, d * 2.2) : 0;
+      this.steerPlayer(p, d > 0.2 ? (dx / d) * moveSpd : 0, d > 0.2 ? (dz / d) * moveSpd : 0, dt, ball);
     }
   }
 };
