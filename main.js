@@ -1,6 +1,6 @@
 // =========================================================
 // main.js
-// 全エンジン統合・入力制御・試合進行ループ
+// 全エンジン統合・入力制御・試合進行ループ（完全版）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -10,7 +10,7 @@ window.MATCH_CONFIG = window.MATCH_CONFIG || {
   awayStyle: 'short_counter',
   homeLevel: 'normal',
   awayLevel: 'legend',
-  matchDurationSec: 180 // テンポ重視の3分ゲーム（表示上は90分/10分感覚で進行）
+  matchDurationSec: 180
 };
 
 const GameApp = {
@@ -32,7 +32,6 @@ const GameApp = {
   keys: {},
 
   init() {
-    // 各モジュール初期化
     window.Renderer3D.init('game-canvas-wrap');
     window.MatchHUD.init('game-hud');
     window.GameMenu.init({
@@ -87,7 +86,6 @@ const GameApp = {
     const p = this.activePlayer;
     const hasBall = this.ball.owner === p;
 
-    // パス / カーソル切替 (Space / X)
     if (code === 'Space' || code === 'KeyX') {
       if (hasBall) {
         this.doPlayerPass(p, false);
@@ -97,7 +95,6 @@ const GameApp = {
       return;
     }
 
-    // スルーパス (C / Q)
     if (code === 'KeyC' || code === 'KeyQ') {
       if (hasBall) {
         this.doPlayerPass(p, true);
@@ -105,7 +102,6 @@ const GameApp = {
       return;
     }
 
-    // シュート / スライディング (Z / Enter)
     if (code === 'KeyZ' || code === 'Enter') {
       if (hasBall) {
         this.doPlayerShoot(p);
@@ -116,8 +112,51 @@ const GameApp = {
   },
 
   setupTeams() {
-    const homeForm = window.FORMATIONS[window.MATCH_CONFIG.homeFormation] || window.FORMATIONS['4-3-3'];
-    const awayForm = window.FORMATIONS[window.MATCH_CONFIG.awayFormation] || window.FORMATIONS['4-3-3'];
+    const fallbackForms = {
+      '4-3-3': [
+        { role: 'gk',  pos: 'GK',  x: -44, z:   0 },
+        { role: 'lb',  pos: 'LB',  x: -30, z: -22 },
+        { role: 'cb',  pos: 'CB',  x: -32, z:  -8 },
+        { role: 'cb',  pos: 'CB',  x: -32, z:   8 },
+        { role: 'rb',  pos: 'RB',  x: -30, z:  22 },
+        { role: 'dmf', pos: 'DMF', x: -16, z:   0 },
+        { role: 'cm',  pos: 'CMF', x:  -6, z: -13 },
+        { role: 'cm',  pos: 'CMF', x:  -6, z:  13 },
+        { role: 'lw',  pos: 'LWG', x:  12, z: -20 },
+        { role: 'rw',  pos: 'RWG', x:  12, z:  20 },
+        { role: 'cf',  pos: 'CF',  x:  16, z:   0 }
+      ],
+      '4-4-2': [
+        { role: 'gk',  pos: 'GK',  x: -44, z:   0 },
+        { role: 'lb',  pos: 'LB',  x: -30, z: -22 },
+        { role: 'cb',  pos: 'CB',  x: -32, z:  -8 },
+        { role: 'cb',  pos: 'CB',  x: -32, z:   8 },
+        { role: 'rb',  pos: 'RB',  x: -30, z:  22 },
+        { role: 'cm',  pos: 'LMF', x:  -8, z: -20 },
+        { role: 'dmf', pos: 'CMF', x: -12, z:  -7 },
+        { role: 'cm',  pos: 'CMF', x: -12, z:   7 },
+        { role: 'cm',  pos: 'RMF', x:  -8, z:  20 },
+        { role: 'cf',  pos: 'CF',  x:  14, z:  -8 },
+        { role: 'cf',  pos: 'CF',  x:  14, z:   8 }
+      ],
+      '4-2-3-1': [
+        { role: 'gk',  pos: 'GK',  x: -44, z:   0 },
+        { role: 'lb',  pos: 'LB',  x: -30, z: -22 },
+        { role: 'cb',  pos: 'CB',  x: -32, z:  -8 },
+        { role: 'cb',  pos: 'CB',  x: -32, z:   8 },
+        { role: 'rb',  pos: 'RB',  x: -30, z:  22 },
+        { role: 'dmf', pos: 'DMF', x: -18, z:  -8 },
+        { role: 'dmf', pos: 'DMF', x: -18, z:   8 },
+        { role: 'lw',  pos: 'LMF', x:   0, z: -20 },
+        { role: 'cm',  pos: 'AMF', x:   2, z:   0 },
+        { role: 'rw',  pos: 'RMF', x:   0, z:  20 },
+        { role: 'cf',  pos: 'CF',  x:  16, z:   0 }
+      ]
+    };
+
+    const FORMS = window.FORMATIONS || fallbackForms;
+    const homeForm = FORMS[window.MATCH_CONFIG.homeFormation] || FORMS['4-3-3'];
+    const awayForm = FORMS[window.MATCH_CONFIG.awayFormation] || FORMS['4-3-3'];
     const homeRoster = (window.PLAYER_UTILS && window.PLAYER_UTILS.getDefaultTeam)
       ? window.PLAYER_UTILS.getDefaultTeam('home')
       : [];
@@ -218,7 +257,6 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
-  // パスアシストLv.2（入力方向に一番合致する味方を自動選択）
   doPlayerPass(p, isThrough) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
@@ -257,13 +295,11 @@ const GameApp = {
     const P = window.PITCH_CONST;
     const inp = this.getInputDir();
     const goalX = P.HALF_W;
-    // 上下キーでゴール隅を狙い分け
     let targetZ = 0;
     if (inp.z < -0.2) targetZ = -2.8;
     else if (inp.z > 0.2) targetZ = 2.8;
     else targetZ = p.z >= 0 ? -2.4 : 2.4;
 
-    // 斜め位置からのシュートはコントロールカーブを自動付与
     const curve = Math.abs(p.z) > 6 ? (p.z > 0 ? -0.68 : 0.68) : 0;
 
     window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
@@ -353,7 +389,6 @@ const GameApp = {
     if (this.state === 'playing') {
       this.matchTime += dt;
 
-      // 試合終了＆ゴールデンゴール判定
       if (!this.isGoldenGoal && this.matchTime >= window.MATCH_CONFIG.matchDurationSec) {
         if (this.scoreHome === this.scoreAway) {
           this.isGoldenGoal = true;
@@ -367,7 +402,6 @@ const GameApp = {
         }
       }
 
-      // プレイヤー操作
       if (this.activePlayer) {
         const inp = this.getInputDir();
         const isDash = (this.keys['ShiftLeft'] || this.keys['ShiftRight']) && inp.moving && this.activePlayer.stamina > 0.05;
@@ -385,11 +419,9 @@ const GameApp = {
         );
       }
 
-      // AI更新（自チーム＆最強CPU）
       window.AITactics.updateHomeAI(this.homePlayers, this.awayPlayers, this.activePlayer, this.ball, dt);
       window.AITactics.updateAwayCPU(this.awayPlayers, this.homePlayers, this.ball, dt);
 
-      // 物理＆衝突判定
       window.PhysicsEngine.resolvePlayerCollisions(this.allPlayers);
       this.checkLooseBallPickup();
       this.updateBallAttachment();
@@ -409,7 +441,6 @@ const GameApp = {
       }
     }
 
-    // 3D描画＆HUD更新
     window.Renderer3D.renderFrame(this.allPlayers, this.ball, this.state === 'playing' ? this.activePlayer : null, dt, this.elapsedSec);
     window.MatchHUD.update({
       scoreHome: this.scoreHome,
