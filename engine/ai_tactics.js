@@ -1,5 +1,5 @@
 // =========================================================
-// engine/ai_tactics.js（スライディング強化＆後隙+1秒・GK手動・マッチアップ対応・完全版）
+// engine/ai_tactics.js（スライディング即奪い返しバグ修正・完全版）
 // =========================================================
 
 window.AITactics = {
@@ -17,9 +17,10 @@ window.AITactics = {
   steerPlayer(p, targetVx, targetVz, dt, ball = null) {
     const P = window.PITCH_CONST;
     if (p.slideCooldown > 0) p.slideCooldown = Math.max(0, p.slideCooldown - dt);
+    if (p.stealCooldown > 0) p.stealCooldown = Math.max(0, p.stealCooldown - dt);
     if (p.headerTimer > 0) p.headerTimer = Math.max(0, p.headerTimer - dt);
 
-    // ★スライディング後の硬直（あと隙+1秒）
+    // スライディング後の硬直（あと隙+1秒）
     if (p.slideRecoveryTimer > 0) {
       p.slideRecoveryTimer = Math.max(0, p.slideRecoveryTimer - dt);
       p.vx *= Math.pow(0.05, dt);
@@ -42,14 +43,16 @@ window.AITactics = {
 
       if (ball && ball.owner && ball.owner.team !== p.team) {
         const d = Math.hypot(ball.x - p.x, ball.z - p.z);
-        if (d < 1.95) { // 飛距離と合わせて刈り取り範囲も強化
+        if (d < 2.2) {
+          const prevOwner = ball.owner;
+          prevOwner.stealCooldown = 1.1; // ★奪われた相手は1.1秒間奪い返せない！
           ball.owner = p;
           ball.vx = 0; ball.vy = 0; ball.vz = 0;
         }
       }
 
       if (p.slideTimer <= 0) {
-        p.slideRecoveryTimer = 0.95; // ★滑った後のあと隙を約1秒追加
+        p.slideRecoveryTimer = 0.95;
       }
     } else {
       const accel = p.phys ? p.phys.accelRate : 13.5;
@@ -180,7 +183,9 @@ window.AITactics = {
         const dz = ball.z - p.z;
         const d = Math.max(0.1, Math.hypot(dx, dz));
         this.steerPlayer(p, (dx / d) * maxSpd * 0.95, (dz / d) * maxSpd * 0.95, dt, ball);
-        if (ball.owner && ball.owner.team === 'home' && d < 1.25) {
+        // ★奪われた直後(stealCooldown)やスライディング中の相手からは即奪い返せない！
+        const canSteal = !(p.stealCooldown > 0) && ball.owner && ball.owner.team === 'home' && !(ball.owner.slideTimer > 0);
+        if (canSteal && d < 1.25) {
           ball.owner = p;
           ball.vx = 0; ball.vy = 0; ball.vz = 0;
         }
