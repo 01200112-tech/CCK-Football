@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（大型アプデv2完全版：ゲージ2倍・ヘディング・パス先マーク・マッチアップ強化）
+// main.js（大型アプデv2完全版：ゲージ2倍・ヘディング・パス先マーク・マッチアップ超強化）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -521,6 +521,7 @@ const GameApp = {
         slideTimer: 0,
         slideCooldown: 0,
         slideRecoveryTimer: 0,
+        stealCooldown: 0,
         slideVx: 0,
         slideVz: 0,
         headerTimer: 0,
@@ -548,6 +549,7 @@ const GameApp = {
       p.slideTimer = 0;
       p.slideCooldown = 0;
       p.slideRecoveryTimer = 0;
+      p.stealCooldown = 0;
       p.headerTimer = 0;
       p.receiveTimer = 0;
       p.isMatchUp = false;
@@ -755,7 +757,6 @@ const GameApp = {
     let bestD = 3.1;
     for (let i = 0; i < this.allPlayers.length; i++) {
       const p = this.allPlayers[i];
-      // ★マッチアップ中はインターセプト範囲が超広い
       const pickupRange = p.isMatchUp ? 3.1 : 2.15;
       const d = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
       if (d < pickupRange && d < bestD) { bestD = d; closest = p; }
@@ -853,7 +854,7 @@ const GameApp = {
           targetVx = this.activePlayer.vx * decel;
           targetVz = this.activePlayer.vz * decel;
         } else if (this.activePlayer.isMatchUp) {
-          // ★マッチアップ強化：相手とゴールの間にスッと寄るアシスト＋正面奪取！
+          // ★マッチアップ超強化：相手とゴールの間にピタッと張り付き＋自動奪取！
           const bx = this.ball.x - this.activePlayer.x;
           const bz = this.ball.z - this.activePlayer.z;
           const bDist = Math.hypot(bx, bz);
@@ -861,17 +862,19 @@ const GameApp = {
             this.activePlayer.facingX = bx / bDist;
             this.activePlayer.facingZ = bz / bDist;
           }
-          // ボールの少し自陣側（コース上）へ自動微調整
-          const coverX = this.ball.x - 1.8 - this.activePlayer.x;
+          // ボールの少し自陣側（シュート・パスコース上）へ強力に自動追従
+          const coverX = this.ball.x - 1.5 - this.activePlayer.x;
           const coverZ = this.ball.z - this.activePlayer.z;
           const cDist = Math.max(0.1, Math.hypot(coverX, coverZ));
-          const assistVx = (coverX / cDist) * maxSpd * 0.45;
-          const assistVz = (coverZ / cDist) * maxSpd * 0.45;
-          targetVx = inp.x * maxSpd * 0.72 + assistVx;
-          targetVz = inp.z * maxSpd * 0.72 + assistVz;
+          const assistVx = (coverX / cDist) * maxSpd * 0.85;
+          const assistVz = (coverZ / cDist) * maxSpd * 0.85;
+          targetVx = inp.x * maxSpd * 0.88 + assistVx;
+          targetVz = inp.z * maxSpd * 0.88 + assistVz;
 
-          // ドリブラーに近づいたら自動でボールを刈り取る
-          if (this.ball.owner && this.ball.owner.team === 'away' && bDist < 2.2) {
+          // ドリブラーに近づいたら自動でボールを刈り取る（即奪い返し防止付き）
+          if (this.ball.owner && this.ball.owner.team === 'away' && bDist < 2.8) {
+            const prevOwner = this.ball.owner;
+            prevOwner.stealCooldown = 1.1; // 奪われたCPUは1.1秒間奪い返せない
             this.ball.owner = this.activePlayer;
             this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
           }
