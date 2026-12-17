@@ -1,5 +1,5 @@
 // =========================================================
-// engine/ai_tactics.js（GK手動操作対応・マッチアップ対応・完全版）
+// engine/ai_tactics.js（スライディング強化＆後隙+1秒・GK手動・マッチアップ対応・完全版）
 // =========================================================
 
 window.AITactics = {
@@ -17,6 +17,19 @@ window.AITactics = {
   steerPlayer(p, targetVx, targetVz, dt, ball = null) {
     const P = window.PITCH_CONST;
     if (p.slideCooldown > 0) p.slideCooldown = Math.max(0, p.slideCooldown - dt);
+    if (p.headerTimer > 0) p.headerTimer = Math.max(0, p.headerTimer - dt);
+
+    // ★スライディング後の硬直（あと隙+1秒）
+    if (p.slideRecoveryTimer > 0) {
+      p.slideRecoveryTimer = Math.max(0, p.slideRecoveryTimer - dt);
+      p.vx *= Math.pow(0.05, dt);
+      p.vz *= Math.pow(0.05, dt);
+      p.x += p.vx * dt;
+      p.z += p.vz * dt;
+      p.x = Math.max(-P.HALF_W + 0.8, Math.min(P.HALF_W - 0.8, p.x));
+      p.z = Math.max(-P.HALF_H + 0.8, Math.min(P.HALF_H - 0.8, p.z));
+      return;
+    }
 
     if (p.slideTimer > 0) {
       p.slideTimer -= dt;
@@ -24,15 +37,19 @@ window.AITactics = {
       p.z += p.slideVz * dt;
       p.vx = p.slideVx;
       p.vz = p.slideVz;
-      p.slideVx *= Math.pow(0.18, dt);
-      p.slideVz *= Math.pow(0.18, dt);
+      p.slideVx *= Math.pow(0.28, dt);
+      p.slideVz *= Math.pow(0.28, dt);
 
       if (ball && ball.owner && ball.owner.team !== p.team) {
         const d = Math.hypot(ball.x - p.x, ball.z - p.z);
-        if (d < 1.55) {
+        if (d < 1.95) { // 飛距離と合わせて刈り取り範囲も強化
           ball.owner = p;
           ball.vx = 0; ball.vy = 0; ball.vz = 0;
         }
+      }
+
+      if (p.slideTimer <= 0) {
+        p.slideRecoveryTimer = 0.95; // ★滑った後のあと隙を約1秒追加
       }
     } else {
       const accel = p.phys ? p.phys.accelRate : 13.5;
@@ -65,7 +82,6 @@ window.AITactics = {
       if (p === activePlayer) continue;
 
       if (p.role === 'gk') {
-        // ★味方GKがボールを持ったら勝手に蹴らない（activePlayerがGKになる）
         if (ball.owner === p) {
           this.steerPlayer(p, 0, 0, dt, ball);
           continue;
@@ -134,7 +150,6 @@ window.AITactics = {
       }
 
       if (ball.owner === p) {
-        // 敵ゴール(-HALF_W)へドリブル・シュート・パス
         const goalDist = Math.hypot(-P.HALF_W - p.x, -p.z);
         if (goalDist < 26) {
           window.PhysicsEngine.kickBall(ball, p, -P.HALF_W, (Math.random() - 0.5) * P.GOAL_W * 0.6, {
