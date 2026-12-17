@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（大型アプデv4完全版：マッチアップ速度さらに0.75倍・パス中も攻撃モード維持・ダイレクト先行入力）
+// main.js（大型アプデv5完全版：マッチアップ適正化・フライパス精度修正・ダイレクト先行入力）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -46,8 +46,8 @@ const GameApp = {
     pointerId: null
   },
 
-  // ★ダイレクトシュート・ダイレクトパス・ヘディング用の先行入力予約
-  pendingAction: null, // { type: 'pass'|'through'|'fly'|'shoot'|'curve', power: number, timer: number }
+  // ダイレクトシュート・ダイレクトパス・ヘディング用の先行入力予約
+  pendingAction: null,
 
   init() {
     if (window.PITCH_CONST && !window.PITCH_CONST._goalScaled12) {
@@ -82,7 +82,7 @@ const GameApp = {
     if (el) el.classList.toggle('active', show);
   },
 
-  // ★「自分がボールを持っている」または「味方へのパスが飛んでいる最中」は攻撃モード扱い！
+  // 「自分がボールを持っている」または「味方へのパスが飛んでいる最中」は攻撃モード扱い
   isHomeAttacking() {
     if (this.ball.owner && this.ball.owner.team === 'home') return true;
     if (!this.ball.owner && this.ball.lastKicker && this.ball.lastKicker.team === 'home' && !this.ball.inGoalNet) {
@@ -181,7 +181,6 @@ const GameApp = {
       stickZone.addEventListener('pointercancel', (e) => { if (e.pointerId === stickId) resetStick(); });
     }
 
-    // PASS（攻撃中はパスが来る前でも先行入力できる！）
     const btnPass = document.getElementById('btn-pass');
     if (btnPass) {
       btnPass.addEventListener('pointerdown', (e) => {
@@ -207,7 +206,6 @@ const GameApp = {
           if (this.ball.owner === this.activePlayer) {
             this.doPlayerPass(this.activePlayer, false, isFly, power);
           } else {
-            // ★ダイレクトパス先行入力予約
             this.pendingAction = { type, power, timer: 1.5 };
           }
         }
@@ -216,7 +214,6 @@ const GameApp = {
       btnPass.addEventListener('pointercancel', () => { btnPass.classList.remove('pressed'); this.resetCharge(); });
     }
 
-    // THRU / MATCH-UP
     const btnThru = document.getElementById('btn-through');
     if (btnThru) {
       btnThru.addEventListener('pointerdown', (e) => {
@@ -241,7 +238,6 @@ const GameApp = {
           if (this.ball.owner === this.activePlayer) {
             this.doPlayerPass(this.activePlayer, true, false, power);
           } else {
-            // ★ダイレクトスルーパス先行入力予約
             this.pendingAction = { type: 'through', power, timer: 1.5 };
           }
         }
@@ -255,7 +251,6 @@ const GameApp = {
       btnThru.addEventListener('pointerleave', () => { this.touchMatchUp = false; });
     }
 
-    // SHOOT / ヘディング / SLIDE（攻撃中は先行入力でスライディング誤爆なし！）
     const btnShoot = document.getElementById('btn-shoot');
     if (btnShoot) {
       btnShoot.addEventListener('pointerdown', (e) => {
@@ -285,7 +280,6 @@ const GameApp = {
           } else if (this.canDoHeader(this.activePlayer)) {
             this.doHeaderShoot(this.activePlayer);
           } else {
-            // ★ダイレクトシュート / ヘディング先行入力予約
             this.pendingAction = { type, power, timer: 1.5 };
           }
         }
@@ -294,7 +288,6 @@ const GameApp = {
       btnShoot.addEventListener('pointercancel', () => { btnShoot.classList.remove('pressed'); this.resetCharge(); });
     }
 
-    // DASH
     const btnDash = document.getElementById('btn-dash');
     if (btnDash) {
       btnDash.addEventListener('pointerdown', (e) => {
@@ -645,6 +638,7 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
+  // ★フライパス精度修正：吹っ飛ばずに味方の足元へピタッと落ちるように調整
   doPlayerPass(p, isThrough, isFly = false, power = 0.5) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
@@ -658,12 +652,13 @@ const GameApp = {
       const rawDist = Math.hypot(bestMate.x - p.x, bestMate.z - p.z);
       if (isFly) {
         const g = (window.PHYSICS_CONST && window.PHYSICS_CONST.GRAVITY) ? window.PHYSICS_CONST.GRAVITY : 13.2;
-        loftY = 5.0 + pw * 6.5;
-        const flightTime = Math.max(0.35, (2 * loftY) / g);
-        targetX = bestMate.x + bestMate.vx * flightTime * 0.7;
-        targetZ = bestMate.z + bestMate.vz * flightTime * 0.7;
+        loftY = 3.4 + pw * 3.6;
+        const flightTime = Math.max(0.45, (2 * loftY) / g);
+        const leadScale = Math.min(0.45, flightTime * 0.4);
+        targetX = bestMate.x + bestMate.vx * leadScale;
+        targetZ = bestMate.z + bestMate.vz * leadScale;
         const exactDist = Math.hypot(targetX - p.x, targetZ - p.z);
-        passSpeed = Math.max(18, Math.min(48, exactDist / flightTime));
+        passSpeed = Math.max(14, Math.min(34, (exactDist / flightTime) * 0.88));
         bestMate.receiveTimer = 1.6;
       } else {
         passSpeed = 24 + rawDist * 0.30 + pw * 16;
@@ -681,10 +676,10 @@ const GameApp = {
       }
       this.passTargetPlayer = bestMate;
     } else {
-      passSpeed = 24 + pw * 20;
-      targetX = p.x + dirX * (18 + pw * 22);
-      targetZ = p.z + dirZ * (18 + pw * 22);
-      loftY = isFly ? (5.0 + pw * 6.5) : 0.25;
+      passSpeed = isFly ? (18 + pw * 14) : (24 + pw * 20);
+      targetX = p.x + dirX * (16 + pw * 16);
+      targetZ = p.z + dirZ * (16 + pw * 16);
+      loftY = isFly ? (3.4 + pw * 3.6) : 0.25;
       this.passTargetPlayer = null;
     }
 
@@ -793,7 +788,6 @@ const GameApp = {
     this.ball.y = window.PITCH_CONST.BALL_R;
   },
 
-  // ★先行入力があるときに、受け取った瞬間にダイレクト発動！
   executePendingAction(p) {
     if (!this.pendingAction || p.team !== 'home') return;
     const act = this.pendingAction;
@@ -813,7 +807,7 @@ const GameApp = {
     let bestD = 3.1;
     for (let i = 0; i < this.allPlayers.length; i++) {
       const p = this.allPlayers[i];
-      const pickupRange = p.isMatchUp ? 3.1 : 2.15;
+      const pickupRange = p.isMatchUp ? 2.4 : 2.15;
       const d = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
       if (d < pickupRange && d < bestD) { bestD = d; closest = p; }
     }
@@ -884,7 +878,6 @@ const GameApp = {
         this.chargeState.power = Math.min(1.0, this.chargeState.power + dt / Math.max(0.1, this.chargeState.duration));
       }
 
-      // 先行入力のタイマー管理＋空中ボールでのヘディング即発動
       if (this.pendingAction) {
         this.pendingAction.timer -= dt;
         if (this.activePlayer && (this.pendingAction.type === 'shoot' || this.pendingAction.type === 'curve') && this.canDoHeader(this.activePlayer)) {
@@ -924,7 +917,7 @@ const GameApp = {
           targetVx = this.activePlayer.vx * decel;
           targetVz = this.activePlayer.vz * decel;
         } else if (this.activePlayer.isMatchUp) {
-          // ★マッチアップ移動速度をさらに0.75倍（0.75 × 0.75 = 0.5625）！
+          // ★マッチアップ適正化：アシスト弱め(0.45)・奪取距離を1.7mに縮小
           const bx = this.ball.x - this.activePlayer.x;
           const bz = this.ball.z - this.activePlayer.z;
           const bDist = Math.hypot(bx, bz);
@@ -935,12 +928,12 @@ const GameApp = {
           const coverX = this.ball.x - 1.5 - this.activePlayer.x;
           const coverZ = this.ball.z - this.activePlayer.z;
           const cDist = Math.max(0.1, Math.hypot(coverX, coverZ));
-          const assistVx = (coverX / cDist) * maxSpd * 0.85;
-          const assistVz = (coverZ / cDist) * maxSpd * 0.85;
-          targetVx = (inp.x * maxSpd * 0.88 + assistVx) * 0.5625;
-          targetVz = (inp.z * maxSpd * 0.88 + assistVz) * 0.5625;
+          const assistVx = (coverX / cDist) * maxSpd * 0.45;
+          const assistVz = (coverZ / cDist) * maxSpd * 0.45;
+          targetVx = (inp.x * maxSpd * 0.88 + assistVx) * 0.62;
+          targetVz = (inp.z * maxSpd * 0.88 + assistVz) * 0.62;
 
-          if (this.ball.owner && this.ball.owner.team === 'away' && bDist < 2.8) {
+          if (this.ball.owner && this.ball.owner.team === 'away' && bDist < 1.7) {
             const prevOwner = this.ball.owner;
             prevOwner.stealCooldown = 1.1;
             this.ball.owner = this.activePlayer;
