@@ -1,6 +1,5 @@
 // =========================================================
-// ui/hud.js
-// 試合中HUD（スコアボード・タイマー・ゴール演出・ミニマップ・操作ガイド）
+// ui/hud.js（UI被り解消・溜めパワーゲージバー・ミニマップ・完全版）
 // =========================================================
 
 window.MatchHUD = {
@@ -25,7 +24,26 @@ window.MatchHUD = {
     `;
 
     this.root.innerHTML = `
-      <!-- 上部スコアボード -->
+      <!-- 左上：操作中選手名＆スタミナバー（スティックと被らない位置） -->
+      <div style="
+        position: absolute; top: 14px; left: 16px;
+        background: rgba(15,23,42,0.85);
+        border-left: 4px solid #38bdf8;
+        padding: 7px 12px; border-radius: 0 8px 8px 0;
+        min-width: 150px;
+        box-shadow: 0 6px 18px rgba(0,0,0,0.38);
+        backdrop-filter: blur(6px);
+      ">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <span id="hud-player-name" style="font-size: 13px; font-weight: 800; white-space:nowrap;">PLAYER</span>
+          <span id="hud-player-pos" style="font-size: 11px; font-weight: 700; color: #38bdf8;">CF</span>
+        </div>
+        <div style="margin-top: 5px; width: 100%; height: 6px; background: rgba(255,255,255,0.18); border-radius: 4px; overflow: hidden;">
+          <div id="hud-stamina" style="width: 100%; height: 100%; background: linear-gradient(90deg, #22c55e, #86efac); transition: width 0.1s linear;"></div>
+        </div>
+      </div>
+
+      <!-- 上部中央：スコアボード -->
       <div style="
         position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
         display: flex; align-items: center; gap: 0;
@@ -55,28 +73,28 @@ window.MatchHUD = {
         padding: 14px 42px; border-radius: 12px;
         background: linear-gradient(135deg, rgba(15,23,42,0.94), rgba(30,41,59,0.92));
         border: 2px solid #facc15;
-        font-size: 42px; font-weight: 900; letter-spacing: 0.12em; color: #facc15;
+        font-size: 40px; font-weight: 900; letter-spacing: 0.12em; color: #facc15;
         text-shadow: 0 4px 18px rgba(250,204,21,0.5);
         box-shadow: 0 12px 40px rgba(0,0,0,0.65);
         opacity: 0; transition: opacity 0.2s ease, transform 0.2s ease;
         white-space: nowrap;
       ">GOAL!!</div>
 
-      <!-- 左下：操作中選手名＆スタミナバー -->
-      <div style="
-        position: absolute; bottom: 18px; left: 20px;
-        background: rgba(15,23,42,0.82);
-        border-left: 4px solid #38bdf8;
-        padding: 8px 14px; border-radius: 0 8px 8px 0;
-        min-width: 170px;
-        box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+      <!-- ★パス・シュート溜めパワーゲージバー（レーダーのすぐ上） -->
+      <div id="hud-charge-wrap" style="
+        position: absolute; bottom: 162px; left: 50%; transform: translateX(-50%);
+        width: 210px; padding: 6px 10px; border-radius: 8px;
+        background: rgba(15,23,42,0.88);
+        border: 1px solid rgba(255,255,255,0.22);
+        box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+        opacity: 0; transition: opacity 0.1s ease;
       ">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <span id="hud-player-name" style="font-size: 14px; font-weight: 800;">PLAYER</span>
-          <span id="hud-player-pos" style="font-size: 11px; font-weight: 700; color: #38bdf8;">CF</span>
+        <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:800; letter-spacing:0.06em; margin-bottom:4px;">
+          <span id="hud-charge-label" style="color:#facc15;">POWER</span>
+          <span id="hud-charge-pct" style="color:#e2e8f0;">0%</span>
         </div>
-        <div style="margin-top: 6px; width: 100%; height: 6px; background: rgba(255,255,255,0.18); border-radius: 4px; overflow: hidden;">
-          <div id="hud-stamina" style="width: 100%; height: 100%; background: linear-gradient(90deg, #22c55e, #86efac); transition: width 0.1s linear;"></div>
+        <div style="width:100%; height:8px; background:rgba(255,255,255,0.16); border-radius:4px; overflow:hidden;">
+          <div id="hud-charge-fill" style="width:0%; height:100%; background:linear-gradient(90deg, #22c55e, #facc15, #ef4444);"></div>
         </div>
       </div>
 
@@ -88,21 +106,6 @@ window.MatchHUD = {
         background: rgba(15, 45, 25, 0.78);
         box-shadow: 0 6px 20px rgba(0,0,0,0.45);
       "></canvas>
-
-      <!-- 右下：操作ガイド -->
-      <div style="
-        position: absolute; bottom: 18px; right: 20px;
-        background: rgba(15,23,42,0.78);
-        border: 1px solid rgba(255,255,255,0.14);
-        padding: 8px 12px; border-radius: 8px;
-        font-size: 11px; line-height: 1.6; color: #e2e8f0;
-      ">
-        <div><b>WASD / 矢印</b>：移動</div>
-        <div><b>Shift</b>：ダッシュ</div>
-        <div><b>Space / X</b>：パス / 切替</div>
-        <div><b>C / W</b>：スルーパス</div>
-        <div><b>Z / Enter</b>：シュート / スライディング</div>
-      </div>
     `;
 
     this.els = {
@@ -112,6 +115,10 @@ window.MatchHUD = {
       playerName: document.getElementById('hud-player-name'),
       playerPos: document.getElementById('hud-player-pos'),
       stamina: document.getElementById('hud-stamina'),
+      chargeWrap: document.getElementById('hud-charge-wrap'),
+      chargeLabel: document.getElementById('hud-charge-label'),
+      chargePct: document.getElementById('hud-charge-pct'),
+      chargeFill: document.getElementById('hud-charge-fill'),
       radar: document.getElementById('hud-radar')
     };
     this.radarCtx = this.els.radar.getContext('2d');
@@ -156,6 +163,27 @@ window.MatchHUD = {
       this.els.stamina.style.background = stam > 35
         ? 'linear-gradient(90deg, #22c55e, #86efac)'
         : 'linear-gradient(90deg, #ef4444, #f97316)';
+    }
+
+    // パワーゲージ更新
+    if (this.els.chargeWrap) {
+      const cs = state.chargeState;
+      if (cs && cs.active) {
+        const pct = Math.round(Math.max(0, Math.min(1, cs.power)) * 100);
+        const labelMap = {
+          pass: 'PASS',
+          through: 'THROUGH',
+          fly: 'FLY PASS',
+          shoot: 'SHOOT',
+          curve: 'CURVE'
+        };
+        this.els.chargeLabel.textContent = labelMap[cs.type] || 'POWER';
+        this.els.chargePct.textContent = `${pct}%`;
+        this.els.chargeFill.style.width = `${pct}%`;
+        this.els.chargeWrap.style.opacity = '1';
+      } else {
+        this.els.chargeWrap.style.opacity = '0';
+      }
     }
 
     // バナー自動非表示
