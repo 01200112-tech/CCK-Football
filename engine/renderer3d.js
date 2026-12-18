@@ -1,5 +1,5 @@
 // =========================================================
-// engine/renderer3d.js（パス先ターゲットリング・1.2倍コート・高品質選手モデル・完全版）
+// engine/renderer3d.js（ヘディング大幅強化演出・パス先ターゲットリング・1.2倍コート・高品質選手モデル・完全版）
 // =========================================================
 
 window.Renderer3D = {
@@ -8,7 +8,8 @@ window.Renderer3D = {
   renderer: null,
   ballMesh: null,
   cursorMesh: null,
-  passTargetMesh: null, // ★パス先の丸いマーク
+  passTargetMesh: null,
+  headerEffects: [], // ★ヘディング衝撃波エフェクト管理
   playerMeshes: new Map(),
 
   init(containerId = 'game-canvas-wrap') {
@@ -54,7 +55,7 @@ window.Renderer3D = {
     this.buildGoal(window.PITCH_CONST.HALF_W, -1);
     this.buildBall();
     this.buildCursor();
-    this.buildPassTarget(); // ★パス先の丸いマーク生成
+    this.buildPassTarget();
 
     window.addEventListener('resize', () => this.onResize(container));
   },
@@ -209,7 +210,6 @@ window.Renderer3D = {
     this.scene.add(this.cursorMesh);
   },
 
-  // ★パスを受ける相手の足元に出す黄色い丸いターゲットリング
   buildPassTarget() {
     const geo = new THREE.RingGeometry(0.85, 1.22, 32);
     const mat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
@@ -218,6 +218,56 @@ window.Renderer3D = {
     this.passTargetMesh.position.y = 0.07;
     this.passTargetMesh.visible = false;
     this.scene.add(this.passTargetMesh);
+  },
+
+  // ★ヘディングの衝撃波リングを発生させる
+  spawnHeaderEffect(x, y, z) {
+    if (!this.scene) return;
+    const geo = new THREE.RingGeometry(0.28, 0.52, 24);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.95
+    });
+    const ring = new THREE.Mesh(geo, mat);
+    ring.position.set(x, Math.max(1.8, y), z);
+    ring.lookAt(this.camera ? this.camera.position : new THREE.Vector3(0, 30, 46));
+    this.scene.add(ring);
+
+    const flashGeo = new THREE.SphereGeometry(0.42, 12, 12);
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.9
+    });
+    const flash = new THREE.Mesh(flashGeo, flashMat);
+    flash.position.set(x, Math.max(1.8, y), z);
+    this.scene.add(flash);
+
+    this.headerEffects.push({ ring, flash, life: 0.42, maxLife: 0.42 });
+  },
+
+  updateHeaderEffects(dt) {
+    for (let i = this.headerEffects.length - 1; i >= 0; i--) {
+      const fx = this.headerEffects[i];
+      fx.life -= dt;
+      const t = 1 - Math.max(0, fx.life / fx.maxLife);
+      const scale = 1.0 + t * 3.8;
+      fx.ring.scale.set(scale, scale, 1);
+      fx.ring.material.opacity = Math.max(0, 0.95 * (1 - t));
+      if (this.camera) fx.ring.lookAt(this.camera.position);
+
+      const fScale = 1.0 + t * 1.4;
+      fx.flash.scale.set(fScale, fScale, fScale);
+      fx.flash.material.opacity = Math.max(0, 0.9 * (1 - t * 1.6));
+
+      if (fx.life <= 0) {
+        this.scene.remove(fx.ring);
+        this.scene.remove(fx.flash);
+        this.headerEffects.splice(i, 1);
+      }
+    }
   },
 
   getKitColors(player) {
@@ -308,7 +358,7 @@ window.Renderer3D = {
     group.add(neck, head, hair, torso, chestStripe, shorts, leftArm, rightArm, leftLeg, rightLeg);
     group.scale.set(wScale, hScale, wScale);
 
-    group.userData = { leftArm, rightArm, leftLeg, rightLeg };
+    group.userData = { leftArm, rightArm, leftLeg, rightLeg, head, hair };
     this.scene.add(group);
     this.playerMeshes.set(player, group);
     return group;
@@ -332,21 +382,36 @@ window.Renderer3D = {
       mesh.rotation.y = Math.atan2(p.facingX, p.facingZ);
     }
 
+    const { leftArm, rightArm, leftLeg, rightLeg } = mesh.userData;
+
     if (p.slideTimer > 0) {
       mesh.rotation.x = -0.82;
       mesh.position.y = 0.22;
       return;
     }
+
+    // ★ヘディング時は大きくジャンプしてダイビングヘッド＆腕を大きく振る派手なモーション！
     if (p.headerTimer > 0) {
-      // ★ヘディング時はグッと前に飛び込むモーション
-      mesh.rotation.x = 0.42;
-      mesh.position.y = 0.45;
+      const progress = Math.min(1, p.headerTimer / 0.45);
+      const jumpH = Math.sin(progress * Math.PI) * 1.35;
+      mesh.position.y = Math.max(0.15, jumpH);
+      mesh.rotation.x = 0.65 * Math.sin(progress * Math.PI);
+      leftArm.rotation.x = -1.2;
+      rightArm.rotation.x = -1.2;
+      leftLeg.rotation.x = -0.45;
+      rightLeg.rotation.x = 0.35;
+      if (!p._headerFxSpawned) {
+        p._headerFxSpawned = true;
+        this.spawnHeaderEffect(p.x, mesh.position.y + 1.85, p.z);
+      }
       return;
+    } else {
+      p._headerFxSpawned = false;
     }
+
     mesh.rotation.x = 0;
 
     const spd = Math.hypot(p.vx || 0, p.vz || 0);
-    const { leftArm, rightArm, leftLeg, rightLeg } = mesh.userData;
     if (spd > 0.35) {
       const swing = Math.sin(p.runCycle || 0) * Math.min(0.88, spd * 0.095);
       leftLeg.rotation.x = swing;
@@ -424,6 +489,7 @@ window.Renderer3D = {
     for (let i = 0; i < players.length; i++) {
       this.updatePlayerVisual(players[i]);
     }
+    this.updateHeaderEffects(dt);
     this.updateBallVisual(ball, dt);
     this.updateCursor(activePlayer, timeSec);
     this.updatePassTarget(passTargetPlayer, timeSec);
