@@ -1,6 +1,7 @@
 // =========================================================
 // ui/menu.js
-// フルスクリーン・ホーム画面（3種BOXガチャ＋しあい/チーム/イベント）
+// フルスクリーン・ホーム画面（3種BOXガチャ＋しあい/チーム/ミッション）
+// 30マス赤すごろくミッション画面（30PTで無料EPIC獲得）
 // イーフト風チーム画面（①ポジションデュエットON → ②長押し移動 → ③座標でCF/RWG/CB等自動表示）
 // =========================================================
 
@@ -110,6 +111,8 @@ window.GameMenu = {
     const s = window.GameData.save;
     const freeReady = window.GameData.canFreeSingle();
     const freeText = window.GameData.freeSingleRemainText();
+    const mPts = s.missionPoints || 0;
+    const mBadge = s.missionClaimed ? '受取済' : (mPts >= 30 ? '受取OK!' : `${mPts}/30 PT`);
 
     this.root.innerHTML = `
       ${this.topBarHtml('CCK FOOTBALL', false)}
@@ -135,7 +138,10 @@ window.GameMenu = {
         <div style="flex:0.65; display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; min-height:92px;">
           <button id="home-btn-match" style="border-radius:16px; border:none; background:linear-gradient(135deg,#2563eb,#0ea5e9); color:#fff; font-size:28px; font-weight:900; letter-spacing:0.08em; cursor:pointer; box-shadow:0 10px 28px rgba(14,165,233,0.4);">しあい</button>
           <button id="home-btn-team" style="border-radius:16px; border:2px solid #38bdf8; background:rgba(30,41,59,0.92); color:#fff; font-size:28px; font-weight:900; letter-spacing:0.08em; cursor:pointer;">チーム</button>
-          <button id="home-btn-event" style="border-radius:16px; border:2px solid #facc15; background:linear-gradient(135deg,rgba(161,98,7,0.65),rgba(113,63,18,0.85)); color:#fde047; font-size:28px; font-weight:900; letter-spacing:0.08em; cursor:pointer;">イベント</button>
+          <button id="home-btn-mission" style="position:relative; border-radius:16px; border:2px solid #ef4444; background:linear-gradient(135deg,rgba(153,27,27,0.78),rgba(69,10,10,0.92)); color:#fff; font-size:28px; font-weight:900; letter-spacing:0.08em; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;">
+            <span>ミッション</span>
+            <span style="font-size:12px; font-weight:900; color:${mPts >= 30 && !s.missionClaimed ? '#fde047' : '#fca5a5'}; background:rgba(0,0,0,0.45); padding:2px 10px; border-radius:999px;">${mBadge}</span>
+          </button>
         </div>
       </div>
     `;
@@ -150,9 +156,109 @@ window.GameMenu = {
       this.duetMode = false;
       this.renderTeam();
     });
-    document.getElementById('home-btn-event').addEventListener('click', () => this.renderMatchSelect(true));
+    document.getElementById('home-btn-mission').addEventListener('click', () => this.renderMission());
   },
 
+  // ★ミッション画面（30マスの赤いすごろくボード＆ゴールで無料EPIC）
+  renderMission() {
+    const s = window.GameData.save;
+    const pts = Math.min(30, s.missionPoints || 0);
+    const claimed = !!s.missionClaimed;
+    const canClaim = pts >= 30 && !claimed;
+
+    // 3段×10マスの蛇行すごろく座標を生成（左→右、右→左、左→右）
+    const makeRow = (nums, isReverse) => {
+      const list = isReverse ? [...nums].reverse() : nums;
+      return `
+        <div style="display:flex; align-items:center; justify-content:space-between; width:100%; position:relative;">
+          ${list.map((n, i) => {
+            const done = n <= pts;
+            const isGoal = n === 30;
+            const connector = i < list.length - 1
+              ? `<div style="flex:1; height:6px; background:${(isReverse ? list[i + 1] <= pts : done && n < pts) ? '#ef4444' : '#475569'}; margin:0 2px; border-radius:3px;"></div>`
+              : '';
+            return `
+              <div style="
+                width:${isGoal ? '52px' : '40px'}; height:${isGoal ? '52px' : '40px'};
+                border-radius:50%; flex-shrink:0;
+                display:flex; flex-direction:column; align-items:center; justify-content:center;
+                font-size:${isGoal ? '10px' : '12px'}; font-weight:900;
+                border:3px solid ${isGoal ? '#facc15' : (done ? '#fca5a5' : '#64748b')};
+                background:${done ? 'repeating-linear-gradient(135deg,#ef4444 0px,#ef4444 6px,#b91c1c 6px,#b91c1c 12px)' : 'rgba(30,41,59,0.92)'};
+                color:${isGoal ? '#fde047' : '#fff'};
+                box-shadow:${done ? '0 0 12px rgba(239,68,68,0.75)' : (isGoal ? '0 0 16px rgba(250,204,21,0.5)' : 'none')};
+              ">${isGoal ? 'むりょう<br>EPIC' : n}</div>
+              ${connector}
+            `;
+          }).join('')}
+        </div>
+      `;
+    };
+
+    const rowTop = [21, 22, 23, 24, 25, 26, 27, 28, 29, 30];
+    const rowMid = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+    const rowBot = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+    this.root.innerHTML = `
+      ${this.topBarHtml('ミッション（30マスボード）', true)}
+      <div style="flex:1; display:flex; flex-direction:column; padding:16px; gap:14px; overflow-y:auto;">
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-radius:14px; background:rgba(15,23,42,0.88); border:1px solid #ef4444;">
+          <div>
+            <div style="font-size:15px; font-weight:900; color:#fff;">ポイントでマスを進めるとどんどんマスが赤くなっていく！</div>
+            <div style="font-size:12px; color:#cbd5e1; margin-top:2px;">1試合するごとに <b>1ポイント</b> 獲得（30マス目で無料EPIC！）</div>
+          </div>
+          <div style="font-size:24px; font-weight:900; color:#f87171;">${pts} / 30</div>
+        </div>
+
+        <div style="
+          flex:1; min-height:280px; border-radius:16px; padding:22px 18px;
+          background:rgba(15,23,42,0.92); border:2px solid rgba(248,113,113,0.45);
+          display:flex; flex-direction:column; justify-content:space-between; gap:8px;
+        ">
+          ${makeRow(rowTop, false)}
+          <div style="height:26px; display:flex; align-items:center; padding-left:16px;">
+            <div style="width:6px; height:100%; background:${pts >= 21 ? '#ef4444' : '#475569'}; border-radius:3px;"></div>
+          </div>
+          ${makeRow(rowMid, true)}
+          <div style="height:26px; display:flex; align-items:center; justify-content:flex-end; padding-right:16px;">
+            <div style="width:6px; height:100%; background:${pts >= 11 ? '#ef4444' : '#475569'}; border-radius:3px;"></div>
+          </div>
+          ${makeRow(rowBot, false)}
+        </div>
+
+        <div style="display:flex; flex-direction:column; align-items:center; gap:8px;">
+          <button id="btn-claim-mission-epic" ${canClaim ? '' : 'disabled'} style="
+            width:min(100%, 380px); padding:15px; border-radius:12px; border:none;
+            background:${canClaim ? 'linear-gradient(90deg,#f59e0b,#ef4444)' : '#334155'};
+            color:#fff; font-size:18px; font-weight:900; cursor:${canClaim ? 'pointer' : 'not-allowed'};
+            box-shadow:${canClaim ? '0 0 22px rgba(250,204,21,0.55)' : 'none'};
+          ">
+            ${claimed ? '無料EPIC 受取済み!' : (canClaim ? '⚡ むりょう EPIC を受け取る！' : `あと ${30 - pts} 試合で無料EPIC!`)}
+          </button>
+          <div id="mission-reward-area" style="font-size:14px; font-weight:900; color:#fde047;"></div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('nav-back-home').addEventListener('click', () => this.renderHome());
+
+    const claimBtn = document.getElementById('btn-claim-mission-epic');
+    if (claimBtn && canClaim) {
+      claimBtn.addEventListener('click', () => {
+        const res = window.GameData.claimMissionEpic();
+        if (res.error) { alert(res.error); return; }
+        const fx = document.createElement('div');
+        fx.className = 'lightning-fx';
+        document.body.appendChild(fx);
+        setTimeout(() => fx.remove(), 950);
+        this.renderMission();
+        const area = document.getElementById('mission-reward-area');
+        if (area && res.player) {
+          area.innerHTML = `⚡ ${res.player.rarity}「${res.player.name}」(${res.player.role.toUpperCase()}) を獲得しました！ ⚡`;
+        }
+      });
+    }
+  },
   gachaCardHtml(id, title, remain, sub, price, color) {
     return `
       <div id="open-${id}" style="
@@ -532,15 +638,18 @@ window.GameMenu = {
     const title = isWin ? 'VICTORY!!' : (isDraw ? 'DRAW' : 'DEFEAT...');
     const color = isWin ? '#facc15' : (isDraw ? '#38bdf8' : '#f87171');
 
-    let rewardText = '';
+    // ★1試合ごとにミッションポイント +1
+    const newPts = window.GameData.addMissionPoint ? window.GameData.addMissionPoint(1) : 0;
+
+    let rewardText = `ミッションポイント +1 PT!（${newPts} / 30）`;
     const mode = window.GameData.save.matchMode || 'free';
     if (isWin && mode === 'event') {
       window.GameData.save.coins += 50;
-      rewardText = '報酬: 🪙 +50 コイン!';
+      rewardText = `報酬: 🪙 +50 コイン! / ミッション +1 PT（${newPts}/30）`;
     } else if (isWin && mode === 'div' && window.GameData.save.division > 1) {
       window.GameData.save.division--;
       window.GameData.save.coins += 20;
-      rewardText = `DIV ${window.GameData.save.division} 昇格! 🪙 +20`;
+      rewardText = `DIV ${window.GameData.save.division} 昇格! 🪙 +20 / ミッション +1 PT（${newPts}/30）`;
     }
     window.GameData.persist();
 
@@ -549,7 +658,7 @@ window.GameMenu = {
         <div style="font-size:12px; font-weight:800; letter-spacing:0.2em; color:#94a3b8;">FULL TIME</div>
         <h2 style="margin:8px 0 12px; font-size:38px; font-weight:900; color:${color};">${title}</h2>
         <div style="font-size:44px; font-weight:900; letter-spacing:0.12em; margin-bottom:10px;">${scoreHome} - ${scoreAway}</div>
-        ${rewardText ? `<div style="font-size:14px; font-weight:900; color:#fde047; margin-bottom:16px;">${rewardText}</div>` : ''}
+        <div style="font-size:14px; font-weight:900; color:#fde047; margin-bottom:16px;">${rewardText}</div>
         <div style="display:flex; gap:10px;">
           <button id="res-rematch-btn" style="flex:1; padding:13px 0; border:none; border-radius:10px; background:linear-gradient(90deg,#2563eb,#0ea5e9); color:#fff; font-size:15px; font-weight:800; cursor:pointer;">もう1試合</button>
           <button id="res-home-btn" style="flex:1; padding:13px 0; border:1px solid #475569; border-radius:10px; background:rgba(30,41,59,0.9); color:#e2e8f0; font-size:15px; font-weight:800; cursor:pointer;">ホームへ</button>
