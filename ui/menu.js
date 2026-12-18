@@ -1,14 +1,33 @@
 // =========================================================
 // ui/menu.js
-// ホーム（3種BOXガチャ＋しあい/チーム/イベント）・ガチャ雷演出・div/イベント/フリー・チーム編成
+// フルスクリーン・ホーム画面（3種BOXガチャ＋しあい/チーム/イベント）
+// イーフト風チーム画面（ピッチ上の4-3-3配置・ベンチ/ベンチ外一覧・十字矢印デュエット）
+// ガチャ雷演出・div/イベント/フリー戦選択
 // =========================================================
 
 window.GameMenu = {
   root: null,
   onStartMatch: null,
   onReturnHome: null,
-  selectedSwapIdx: null, // ポジションデュエット（スタメン入替用）
-  teamView: 'starters',  // 'starters' | 'bench' | 'reserve'
+  selectedStarterIdx: null, // スタメン同士の入れ替え用
+  leftDrawer: null,         // 'bench' | 'reserve' | null
+  duetMode: false,          // 十字矢印（ポジションデュエット）モード
+
+  // 4-3-3 のピッチ上パーセント配置（top%, left%）
+  // starters の順番: [0:GK, 1:LB, 2:CB, 3:CB, 4:RB, 5:DMF, 6:CMF, 7:CMF, 8:LW, 9:RW, 10:CF]
+  pitchSlots433: [
+    { role: 'GK',  top: 86, left: 50 },
+    { role: 'LB',  top: 66, left: 16 },
+    { role: 'CB',  top: 70, left: 38 },
+    { role: 'CB',  top: 70, left: 62 },
+    { role: 'RB',  top: 66, left: 84 },
+    { role: 'DMF', top: 50, left: 50 },
+    { role: 'CMF', top: 37, left: 26 },
+    { role: 'CMF', top: 37, left: 74 },
+    { role: 'LW',  top: 15, left: 20 },
+    { role: 'RW',  top: 15, left: 80 },
+    { role: 'CF',  top: 14, left: 50 }
+  ],
 
   init(callbacks = {}) {
     this.onStartMatch = callbacks.onStartMatch || (() => {});
@@ -23,13 +42,12 @@ window.GameMenu = {
     this.root = el;
     this.root.style.cssText = `
       position: fixed; inset: 0; z-index: 30;
-      display: flex; align-items: center; justify-content: center;
+      width: 100vw; height: 100vh;
+      display: flex; flex-direction: column;
       font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
       color: #f8fafc;
-      background: radial-gradient(circle at center, rgba(15, 23, 42, 0.80), rgba(2, 6, 23, 0.96));
-      backdrop-filter: blur(6px);
-      overflow-y: auto;
-      padding: 12px;
+      background: radial-gradient(circle at top, #0f2942 0%, #071320 55%, #020617 100%);
+      overflow: hidden;
     `;
 
     this.renderHome();
@@ -45,50 +63,60 @@ window.GameMenu = {
     if (this.root) this.root.style.display = 'none';
   },
 
-  headerHtml(title, backBtn = false) {
+  topBarHtml(title, backBtn = false) {
     const coins = window.GameData.save.coins;
     const div = window.GameData.save.division;
     return `
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <div style="
+        flex-shrink:0; height:52px; padding:0 16px;
+        display:flex; justify-content:space-between; align-items:center;
+        background:rgba(2,6,23,0.75); border-bottom:1px solid rgba(56,189,248,0.28);
+      ">
         <div style="display:flex; align-items:center; gap:10px;">
-          ${backBtn ? `<button id="nav-back-home" style="padding:6px 12px; border-radius:8px; border:1px solid #475569; background:#1e293b; color:#fff; font-weight:800; cursor:pointer;">← 戻る</button>` : ''}
-          <span style="font-size:18px; font-weight:900; letter-spacing:0.06em; color:#38bdf8;">${title}</span>
+          ${backBtn ? `<button id="nav-back-home" style="padding:6px 14px; border-radius:8px; border:1px solid #475569; background:#1e293b; color:#fff; font-weight:800; cursor:pointer;">← 戻る</button>` : ''}
+          <span style="font-size:19px; font-weight:900; letter-spacing:0.06em; color:#38bdf8;">${title}</span>
         </div>
-        <div style="display:flex; gap:8px; font-size:12px; font-weight:800;">
-          <span style="background:rgba(30,41,59,0.9); border:1px solid #475569; padding:5px 10px; border-radius:999px;">DIV ${div}</span>
-          <span style="background:rgba(202,138,4,0.22); border:1px solid #facc15; color:#fde047; padding:5px 10px; border-radius:999px;">🪙 ${coins}</span>
+        <div style="display:flex; gap:10px; font-size:13px; font-weight:800;">
+          <span style="background:rgba(30,41,59,0.95); border:1px solid #475569; padding:5px 12px; border-radius:999px;">DIV ${div}</span>
+          <span style="background:rgba(202,138,4,0.25); border:1px solid #facc15; color:#fde047; padding:5px 12px; border-radius:999px;">🪙 ${coins}</span>
         </div>
       </div>
     `;
   },
 
-  // 1. ホーム画面（上：ガチャ3種 / 下：しあい・チーム・イベント）
+  // 1. ホーム画面（画面いっぱいフルスクリーン）
   renderHome() {
     const s = window.GameData.save;
     const freeReady = window.GameData.canFreeSingle();
     const freeText = window.GameData.freeSingleRemainText();
 
     this.root.innerHTML = `
-      <div style="width:min(96vw, 760px); background:rgba(15,23,42,0.94); border:1px solid rgba(56,189,248,0.35); border-radius:18px; padding:18px 20px; box-shadow:0 24px 60px rgba(0,0,0,0.7);">
-        ${this.headerHtml('CCK FOOTBALL', false)}
-
-        <!-- 上段：ガチャ3種 -->
-        <div style="border:1px solid rgba(148,163,184,0.3); border-radius:14px; padding:12px; margin-bottom:14px; background:rgba(2,6,23,0.45);">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <span style="font-size:12px; font-weight:800; color:#cbd5e1;">GACHA BOX（20分無料単発: <span style="color:${freeReady ? '#4ade80' : '#facc15'};">${freeText}</span>）</span>
+      ${this.topBarHtml('CCK FOOTBALL', false)}
+      <div style="flex:1; display:flex; flex-direction:column; gap:12px; padding:12px 14px; min-height:0;">
+        <!-- 上段：ガチャ3種（画面幅・高さを大きく使用） -->
+        <div style="
+          flex:1.25; display:flex; flex-direction:column;
+          border:1px solid rgba(56,189,248,0.3); border-radius:16px;
+          padding:12px; background:rgba(15,23,42,0.72); min-height:0;
+        ">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-shrink:0;">
+            <span style="font-size:14px; font-weight:900; color:#e2e8f0; letter-spacing:0.05em;">GACHA BOX</span>
+            <span style="font-size:13px; font-weight:800; color:${freeReady ? '#4ade80' : '#facc15'};">
+              20分無料単発: ${freeText}
+            </span>
           </div>
-          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px;">
-            ${this.gachaCardHtml('box250', 'BIGTIME & EPIC', `${s.box250.remaining}/250`, '1週間更新', s.box250.first10Discount ? '初回10連 500' : '10連 900', '#f59e0b')}
+          <div style="flex:1; display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; min-height:0;">
+            ${this.gachaCardHtml('box250', 'BIGTIME & EPIC', `${s.box250.remaining}/250`, '1週間更新・当たり7体', s.box250.first10Discount ? '初回10連 500' : '10連 900', '#f59e0b')}
             ${this.gachaCardHtml('box150', 'EPIC BOX', `${s.box150.remaining}/150`, '5日更新', '10連 900', '#a855f7')}
-            ${this.gachaCardHtml('box30', 'HIGHLIGHT', `${s.box30.remaining}/30`, '常設30BOX', '10連 900', '#0ea5e9')}
+            ${this.gachaCardHtml('box30', 'HIGHLIGHT', `${s.box30.remaining}/30`, '常設30BOX・当たり1体', '10連 900', '#0ea5e9')}
           </div>
         </div>
 
         <!-- 下段：しあい / チーム / イベント -->
-        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:12px;">
-          <button id="home-btn-match" style="padding:20px 8px; border-radius:14px; border:none; background:linear-gradient(135deg,#2563eb,#0ea5e9); color:#fff; font-size:20px; font-weight:900; cursor:pointer; box-shadow:0 8px 20px rgba(14,165,233,0.35);">しあい</button>
-          <button id="home-btn-team" style="padding:20px 8px; border-radius:14px; border:1px solid #38bdf8; background:rgba(30,41,59,0.95); color:#fff; font-size:20px; font-weight:900; cursor:pointer;">チーム</button>
-          <button id="home-btn-event" style="padding:20px 8px; border-radius:14px; border:1px solid #facc15; background:rgba(113,63,18,0.45); color:#fde047; font-size:20px; font-weight:900; cursor:pointer;">イベント</button>
+        <div style="flex:0.65; display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; min-height:92px;">
+          <button id="home-btn-match" style="border-radius:16px; border:none; background:linear-gradient(135deg,#2563eb,#0ea5e9); color:#fff; font-size:28px; font-weight:900; letter-spacing:0.08em; cursor:pointer; box-shadow:0 10px 28px rgba(14,165,233,0.4);">しあい</button>
+          <button id="home-btn-team" style="border-radius:16px; border:2px solid #38bdf8; background:rgba(30,41,59,0.92); color:#fff; font-size:28px; font-weight:900; letter-spacing:0.08em; cursor:pointer;">チーム</button>
+          <button id="home-btn-event" style="border-radius:16px; border:2px solid #facc15; background:linear-gradient(135deg,rgba(161,98,7,0.65),rgba(113,63,18,0.85)); color:#fde047; font-size:28px; font-weight:900; letter-spacing:0.08em; cursor:pointer;">イベント</button>
         </div>
       </div>
     `;
@@ -98,8 +126,9 @@ window.GameMenu = {
     });
     document.getElementById('home-btn-match').addEventListener('click', () => this.renderMatchSelect());
     document.getElementById('home-btn-team').addEventListener('click', () => {
-      this.teamView = 'starters';
-      this.selectedSwapIdx = null;
+      this.leftDrawer = null;
+      this.selectedStarterIdx = null;
+      this.duetMode = false;
       this.renderTeam();
     });
     document.getElementById('home-btn-event').addEventListener('click', () => this.renderMatchSelect(true));
@@ -107,17 +136,22 @@ window.GameMenu = {
 
   gachaCardHtml(id, title, remain, sub, price, color) {
     return `
-      <div id="open-${id}" style="position:relative; border:2px solid ${color}; border-radius:12px; padding:18px 8px 12px; background:rgba(15,23,42,0.9); text-align:center; cursor:pointer;">
-        <div style="position:absolute; top:6px; right:6px; font-size:10px; font-weight:900; background:rgba(0,0,0,0.65); padding:2px 6px; border-radius:6px; color:${color};">${remain}</div>
-        <div style="font-size:15px; font-weight:900; color:#fff; margin-top:6px;">ガチャ</div>
-        <div style="font-size:10px; font-weight:800; color:${color}; margin-top:2px;">${title}</div>
-        <div style="font-size:9px; color:#94a3b8; margin-top:4px;">${sub}</div>
-        <div style="font-size:10px; font-weight:800; color:#fde047; margin-top:6px;">${price}</div>
+      <div id="open-${id}" style="
+        position:relative; height:100%; border:2px solid ${color}; border-radius:14px;
+        background:linear-gradient(180deg, rgba(30,41,59,0.92) 0%, rgba(2,6,23,0.95) 100%);
+        display:flex; flex-direction:column; align-items:center; justify-content:center;
+        cursor:pointer; padding:12px; text-align:center;
+      ">
+        <div style="position:absolute; top:8px; right:8px; font-size:12px; font-weight:900; background:rgba(0,0,0,0.75); border:1px solid ${color}; padding:3px 8px; border-radius:8px; color:${color};">${remain}</div>
+        <div style="font-size:28px; font-weight:900; color:#fff; letter-spacing:0.06em;">ガチャ</div>
+        <div style="font-size:14px; font-weight:900; color:${color}; margin-top:4px;">${title}</div>
+        <div style="font-size:11px; color:#94a3b8; margin-top:6px;">${sub}</div>
+        <div style="font-size:13px; font-weight:900; color:#fde047; margin-top:10px; background:rgba(0,0,0,0.5); padding:4px 12px; border-radius:999px;">${price}</div>
       </div>
     `;
   },
 
-  // ガチャ詳細（無料単発・10連・雷演出）
+  // ガチャ詳細（雷演出・10連・20分無料単発）
   renderGachaDetail(boxType) {
     const s = window.GameData.save;
     const box = s[boxType];
@@ -126,20 +160,20 @@ window.GameMenu = {
     const label = boxType === 'box250' ? '250BOX (BIGTIME & EPIC)' : (boxType === 'box150' ? '150BOX (EPIC)' : '30BOX (HIGHLIGHT)');
 
     this.root.innerHTML = `
-      <div style="width:min(96vw, 680px); background:rgba(15,23,42,0.96); border:1px solid #475569; border-radius:18px; padding:18px 20px;">
-        ${this.headerHtml(label, true)}
-        <div style="text-align:center; padding:16px; border-radius:12px; background:rgba(2,6,23,0.55); margin-bottom:14px;">
-          <div style="font-size:28px; font-weight:900; color:#facc15;">残り ${box.remaining} 体</div>
-          <div style="font-size:13px; color:#cbd5e1; margin-top:4px;">アタリ枠 残り <b style="color:#38bdf8;">${box.hitsRemaining}</b> 体</div>
+      ${this.topBarHtml(label, true)}
+      <div style="flex:1; display:flex; flex-direction:column; padding:16px; gap:14px; overflow-y:auto;">
+        <div style="text-align:center; padding:18px; border-radius:14px; background:rgba(15,23,42,0.85); border:1px solid #334155;">
+          <div style="font-size:34px; font-weight:900; color:#facc15;">残り ${box.remaining} 体</div>
+          <div style="font-size:14px; color:#cbd5e1; margin-top:4px;">アタリ枠 残り <b style="color:#38bdf8;">${box.hitsRemaining}</b> 体</div>
         </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
-          <button id="pull-free" ${freeReady ? '' : 'disabled'} style="flex:1; min-width:120px; padding:13px; border-radius:10px; border:none; background:${freeReady ? '#22c55e' : '#334155'}; color:#fff; font-weight:900; cursor:${freeReady ? 'pointer' : 'not-allowed'};">
+        <div style="display:flex; gap:12px; flex-wrap:wrap;">
+          <button id="pull-free" ${freeReady ? '' : 'disabled'} style="flex:1; min-width:140px; padding:15px; border-radius:12px; border:none; background:${freeReady ? '#22c55e' : '#334155'}; color:#fff; font-size:16px; font-weight:900; cursor:${freeReady ? 'pointer' : 'not-allowed'};">
             ${freeReady ? '無料単発!' : `次回 ${window.GameData.freeSingleRemainText()}`}
           </button>
-          <button id="pull-1" style="flex:1; min-width:120px; padding:13px; border-radius:10px; border:none; background:#0ea5e9; color:#fff; font-weight:900; cursor:pointer;">単発 (100)</button>
-          <button id="pull-10" style="flex:1.4; min-width:150px; padding:13px; border-radius:10px; border:none; background:linear-gradient(90deg,#f59e0b,#ef4444); color:#fff; font-weight:900; cursor:pointer;">10連 (${cost10})</button>
+          <button id="pull-1" style="flex:1; min-width:140px; padding:15px; border-radius:12px; border:none; background:#0ea5e9; color:#fff; font-size:16px; font-weight:900; cursor:pointer;">単発 (100)</button>
+          <button id="pull-10" style="flex:1.5; min-width:180px; padding:15px; border-radius:12px; border:none; background:linear-gradient(90deg,#f59e0b,#ef4444); color:#fff; font-size:16px; font-weight:900; cursor:pointer;">10連 (${cost10})</button>
         </div>
-        <div id="gacha-result-area" style="margin-top:14px;"></div>
+        <div id="gacha-result-area"></div>
       </div>
     `;
 
@@ -158,15 +192,15 @@ window.GameMenu = {
       this.renderGachaDetail(boxType);
       const area = document.getElementById('gacha-result-area');
       area.innerHTML = `
-        <div style="font-size:13px; font-weight:900; color:${hasHit ? '#facc15' : '#cbd5e1'}; margin-bottom:8px;">
+        <div style="font-size:15px; font-weight:900; color:${hasHit ? '#facc15' : '#cbd5e1'}; margin-bottom:10px;">
           ${hasHit ? '⚡⚡ 雷演出!! アタリ選手獲得!! ⚡⚡' : '獲得結果'}
         </div>
-        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:8px;">
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(135px, 1fr)); gap:10px;">
           ${res.results.map(r => `
-            <div style="border:2px solid ${r.isHit ? '#facc15' : '#475569'}; background:${r.isHit ? 'rgba(113,63,18,0.45)' : 'rgba(30,41,59,0.9)'}; border-radius:10px; padding:8px; text-align:center;">
-              <div style="font-size:9px; font-weight:900; color:${r.isHit ? '#fde047' : '#94a3b8'};">${r.player.rarity}</div>
-              <div style="font-size:12px; font-weight:900; color:#fff; margin-top:2px;">${r.player.name}</div>
-              <div style="font-size:10px; color:#38bdf8;">${r.player.role.toUpperCase()}</div>
+            <div style="border:2px solid ${r.isHit ? '#facc15' : '#475569'}; background:${r.isHit ? 'rgba(113,63,18,0.55)' : 'rgba(30,41,59,0.9)'}; border-radius:12px; padding:10px; text-align:center;">
+              <div style="font-size:10px; font-weight:900; color:${r.isHit ? '#fde047' : '#94a3b8'};">${r.player.rarity}</div>
+              <div style="font-size:13px; font-weight:900; color:#fff; margin-top:3px;">${r.player.name}</div>
+              <div style="font-size:11px; color:#38bdf8; margin-top:2px;">${r.player.role.toUpperCase()}</div>
             </div>
           `).join('')}
         </div>
@@ -178,42 +212,40 @@ window.GameMenu = {
     document.getElementById('pull-10').addEventListener('click', () => doPull(10, false));
   },
 
-  // 2. しあい選択画面（div戦 / イベント戦 / フリー戦）
+  // 2. しあい選択画面（フルスクリーン）
   renderMatchSelect(focusEvent = false) {
     const s = window.GameData.save;
-    const cfg = window.MATCH_CONFIG || { homeFormation: '4-3-3', homeStyle: 'short_counter' };
+    const cfg = window.MATCH_CONFIG || { homeFormation: '4-3-3' };
 
     this.root.innerHTML = `
-      <div style="width:min(96vw, 760px); background:rgba(15,23,42,0.95); border:1px solid #475569; border-radius:18px; padding:18px 20px;">
-        ${this.headerHtml(focusEvent ? 'イベント戦' : 'しあい選択', true)}
-        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; margin-bottom:14px;">
-          <div style="border:2px solid #38bdf8; border-radius:14px; padding:14px; background:rgba(30,41,59,0.85); display:flex; flex-direction:column; justify-content:space-between;">
-            <div>
-              <div style="font-size:18px; font-weight:900;">div戦</div>
-              <div style="font-size:12px; color:#cbd5e1; margin-top:6px;">現在 <b>DIV ${s.division}</b><br>div1〜10まであるよ</div>
-            </div>
-            <button id="start-div" style="margin-top:12px; padding:10px; border:none; border-radius:8px; background:#0ea5e9; color:#fff; font-weight:900; cursor:pointer;">DIV挑戦</button>
+      ${this.topBarHtml(focusEvent ? 'イベント戦' : 'しあい選択', true)}
+      <div style="flex:1; display:grid; grid-template-columns:repeat(3, 1fr); gap:14px; padding:16px;">
+        <div style="border:2px solid #38bdf8; border-radius:16px; padding:20px; background:rgba(15,23,42,0.88); display:flex; flex-direction:column; justify-content:space-between;">
+          <div>
+            <div style="font-size:26px; font-weight:900;">div戦</div>
+            <div style="font-size:14px; color:#cbd5e1; margin-top:10px; line-height:1.6;">現在 <b>DIV ${s.division}</b><br>div 1〜10まであるよ</div>
           </div>
+          <button id="start-div" style="padding:14px; border:none; border-radius:10px; background:#0ea5e9; color:#fff; font-size:17px; font-weight:900; cursor:pointer;">DIV挑戦</button>
+        </div>
 
-          <div style="border:2px solid #facc15; border-radius:14px; padding:14px; background:rgba(113,63,18,0.35); display:flex; flex-direction:column; justify-content:space-between;">
-            <div>
-              <div style="font-size:18px; font-weight:900; color:#fde047;">イベント戦</div>
-              <div style="font-size:12px; color:#fef08a; margin-top:6px;">勝利で<b>コイン50</b>GET!<br>※コインは希少</div>
-            </div>
-            <button id="start-event" style="margin-top:12px; padding:10px; border:none; border-radius:8px; background:#f59e0b; color:#0f172a; font-weight:900; cursor:pointer;">イベント開始</button>
+        <div style="border:2px solid #facc15; border-radius:16px; padding:20px; background:rgba(113,63,18,0.38); display:flex; flex-direction:column; justify-content:space-between;">
+          <div>
+            <div style="font-size:26px; font-weight:900; color:#fde047;">イベント戦</div>
+            <div style="font-size:14px; color:#fef08a; margin-top:10px; line-height:1.6;">勝利で<b>コイン50</b>GET!<br>※コインは希少</div>
           </div>
+          <button id="start-event" style="padding:14px; border:none; border-radius:10px; background:#f59e0b; color:#0f172a; font-size:17px; font-weight:900; cursor:pointer;">イベント開始</button>
+        </div>
 
-          <div style="border:2px solid #94a3b8; border-radius:14px; padding:14px; background:rgba(30,41,59,0.85); display:flex; flex-direction:column; justify-content:space-between;">
-            <div>
-              <div style="font-size:18px; font-weight:900;">フリー戦</div>
-              <div style="font-size:12px; color:#cbd5e1; margin-top:6px;">好きなルールで自由に試合できるよ</div>
-              <select id="menu-formation" style="margin-top:8px; width:100%; background:#0f172a; color:#fff; border:1px solid #475569; border-radius:6px; padding:5px; font-weight:700;">
-                <option value="4-3-3" ${cfg.homeFormation === '4-3-3' ? 'selected' : ''}>4-3-3</option>
-                <option value="4-2-1-3" ${cfg.homeFormation === '4-2-1-3' ? 'selected' : ''}>4-2-1-3</option>
-              </select>
-            </div>
-            <button id="start-free" style="margin-top:12px; padding:10px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-weight:900; cursor:pointer;">KICK OFF</button>
+        <div style="border:2px solid #94a3b8; border-radius:16px; padding:20px; background:rgba(15,23,42,0.88); display:flex; flex-direction:column; justify-content:space-between;">
+          <div>
+            <div style="font-size:26px; font-weight:900;">フリー戦</div>
+            <div style="font-size:14px; color:#cbd5e1; margin-top:10px; line-height:1.6;">好きなルールで自由に試合できるよ</div>
+            <select id="menu-formation" style="margin-top:12px; width:100%; background:#0f172a; color:#fff; border:1px solid #475569; border-radius:8px; padding:8px; font-weight:700;">
+              <option value="4-3-3" ${cfg.homeFormation === '4-3-3' ? 'selected' : ''}>4-3-3</option>
+              <option value="4-2-1-3" ${cfg.homeFormation === '4-2-1-3' ? 'selected' : ''}>4-2-1-3</option>
+            </select>
           </div>
+          <button id="start-free" style="padding:14px; border:none; border-radius:10px; background:#2563eb; color:#fff; font-size:17px; font-weight:900; cursor:pointer;">KICK OFF</button>
         </div>
       </div>
     `;
@@ -234,83 +266,169 @@ window.GameMenu = {
     document.getElementById('start-free').addEventListener('click', () => launch('free'));
   },
 
-  // 3. チーム（スカッド）画面（左：ベンチ/ベンチ外、右：スタメン、下：十字矢印デュエット）
+  // 3. イーフト風チーム画面（左：ベンチ/ベンチ外、右：緑のピッチ上に4-3-3配置、左下：十字矢印デュエット）
   renderTeam() {
     const s = window.GameData.save;
-    const listIds = this.teamView === 'bench' ? s.bench : (this.teamView === 'reserve' ? window.GameData.getReserveIds() : s.starters);
+    const reserveIds = window.GameData.getReserveIds();
 
     this.root.innerHTML = `
-      <div style="width:min(96vw, 820px); background:rgba(15,23,42,0.96); border:1px solid #475569; border-radius:18px; padding:16px 18px;">
-        ${this.headerHtml('チーム（スカッド編成）', true)}
-        <div style="display:grid; grid-template-columns:150px 1fr; gap:12px; min-height:300px;">
-          <!-- 左：ベンチ / ベンチ外 -->
-          <div style="display:flex; flex-direction:column; gap:10px;">
-            <button id="tab-bench" style="flex:1; border-radius:12px; border:2px solid ${this.teamView === 'bench' ? '#38bdf8' : '#475569'}; background:rgba(30,41,59,0.9); color:#fff; font-weight:900; padding:12px; cursor:pointer;">ベンチメンバー<br>(${s.bench.length})</button>
-            <button id="tab-reserve" style="flex:1; border-radius:12px; border:2px solid ${this.teamView === 'reserve' ? '#38bdf8' : '#475569'}; background:rgba(30,41,59,0.9); color:#fff; font-weight:900; padding:12px; cursor:pointer;">ベンチ外<br>(${window.GameData.getReserveIds().length})</button>
+      ${this.topBarHtml('チーム（スカッド編成）', true)}
+      <div style="flex:1; display:grid; grid-template-columns:155px 1fr; gap:10px; padding:10px; min-height:0; position:relative;">
+
+        <!-- 左側：ベンチメンバー / ベンチ外メンバー -->
+        <div style="display:flex; flex-direction:column; gap:10px; min-height:0;">
+          <button id="btn-open-bench" style="
+            flex:1; border-radius:14px;
+            border:2px solid ${this.leftDrawer === 'bench' ? '#38bdf8' : '#475569'};
+            background:${this.leftDrawer === 'bench' ? 'rgba(14,165,233,0.28)' : 'rgba(15,23,42,0.92)'};
+            color:#fff; font-size:15px; font-weight:900; cursor:pointer; padding:10px;
+          ">ベンチメンバー<br>一覧<br><span style="font-size:12px; color:#38bdf8;">(${s.bench.length})</span></button>
+
+          <button id="btn-open-reserve" style="
+            flex:1; border-radius:14px;
+            border:2px solid ${this.leftDrawer === 'reserve' ? '#38bdf8' : '#475569'};
+            background:${this.leftDrawer === 'reserve' ? 'rgba(14,165,233,0.28)' : 'rgba(15,23,42,0.92)'};
+            color:#fff; font-size:15px; font-weight:900; cursor:pointer; padding:10px;
+          ">ベンチ外<br>メンバー<br><span style="font-size:12px; color:#94a3b8;">(${reserveIds.length})</span></button>
+        </div>
+
+        <!-- 右側：緑のサッカーピッチ＋4-3-3ノード＋十字矢印 -->
+        <div style="
+          position:relative; border-radius:16px; border:2px solid rgba(255,255,255,0.45);
+          background:
+            repeating-linear-gradient(0deg, #1b6e35 0px, #1b6e35 36px, #217f3e 36px, #217f3e 72px);
+          overflow:hidden; min-height:0;
+        ">
+          <!-- ピッチライン装飾 -->
+          <div style="position:absolute; top:50%; left:0; right:0; height:2px; background:rgba(255,255,255,0.35);"></div>
+          <div style="position:absolute; top:50%; left:50%; width:90px; height:90px; margin:-45px 0 0 -45px; border:2px solid rgba(255,255,255,0.35); border-radius:50%;"></div>
+          <div style="position:absolute; top:0; left:24%; right:24%; height:18%; border:2px solid rgba(255,255,255,0.35); border-top:none;"></div>
+          <div style="position:absolute; bottom:0; left:24%; right:24%; height:18%; border:2px solid rgba(255,255,255,0.35); border-bottom:none;"></div>
+
+          <!-- 4-3-3 スターティングメンバー配置 -->
+          ${this.pitchSlots433.map((slot, idx) => {
+            const p = window.GameData.getPlayerById(s.starters[idx]);
+            const isSel = this.selectedStarterIdx === idx;
+            const rarityColor = p.rarity === 'BIGTIME' ? '#f59e0b' : (p.rarity === 'EPIC' ? '#a855f7' : (p.rarity === 'HIGHLIGHT' ? '#0ea5e9' : '#e2e8f0'));
+            return `
+              <div class="pitch-node" data-idx="${idx}" style="
+                position:absolute; top:${slot.top}%; left:${slot.left}%;
+                transform:translate(-50%, -50%);
+                display:flex; flex-direction:column; align-items:center; cursor:pointer; z-index:4;
+              ">
+                <div style="
+                  width:46px; height:46px; border-radius:50%;
+                  border:3px solid ${isSel ? '#fde047' : rarityColor};
+                  background:rgba(15,23,42,0.92);
+                  box-shadow:${isSel ? '0 0 16px #fde047' : '0 4px 10px rgba(0,0,0,0.6)'};
+                  display:flex; align-items:center; justify-content:center;
+                  font-size:11px; font-weight:900; color:${rarityColor};
+                ">${slot.role}</div>
+                <div style="
+                  margin-top:2px; background:rgba(2,6,23,0.85); color:#fff;
+                  padding:1px 6px; border-radius:4px; font-size:9px; font-weight:800; white-space:nowrap;
+                ">${p.name.split(' ').slice(-1)[0]}</div>
+              </div>
+            `;
+          }).join('')}
+
+          <!-- ピッチ左下：十字矢印（ポジションデュエット） -->
+          <button id="btn-pos-duet" style="
+            position:absolute; left:14px; bottom:14px; z-index:6;
+            width:58px; height:58px; border-radius:50%;
+            border:2px solid ${this.duetMode ? '#fde047' : '#fff'};
+            background:${this.duetMode ? 'rgba(202,138,4,0.85)' : 'rgba(15,23,42,0.82)'};
+            color:#fff; font-size:26px; font-weight:900; cursor:pointer;
+            box-shadow:0 6px 18px rgba(0,0,0,0.55);
+          " title="ポジションデュエット">✥</button>
+
+          <div style="position:absolute; left:80px; bottom:24px; z-index:5; font-size:11px; font-weight:800; background:rgba(2,6,23,0.75); padding:4px 10px; border-radius:999px; color:${this.duetMode ? '#fde047' : '#e2e8f0'};">
+            ${this.duetMode ? 'ポジションデュエット中：2人タップで入替' : '選手タップで入れ替え選択'}
           </div>
 
-          <!-- 右：スターティングメンバー＆十字矢印 -->
-          <div style="border:1px solid #475569; border-radius:14px; padding:12px; background:rgba(2,6,23,0.45); display:flex; flex-direction:column; justify-content:space-between;">
-            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(128px, 1fr)); gap:8px;">
-              ${listIds.map((id, idx) => {
-                const p = window.GameData.getPlayerById(id);
-                const sel = this.selectedSwapIdx === idx && this.teamView === 'starters';
-                return `
-                  <div data-idx="${idx}" data-id="${id}" class="squad-card" style="border:2px solid ${sel ? '#facc15' : '#334155'}; border-radius:10px; padding:7px; background:rgba(30,41,59,0.9); cursor:pointer;">
-                    <div style="display:flex; justify-content:space-between; font-size:9px; font-weight:900; color:#38bdf8;">
-                      <span>${p.role.toUpperCase()}</span><span>${p.rarity}</span>
+          <!-- 左からのオーバーレイ一覧（ベンチ／ベンチ外） -->
+          ${this.leftDrawer ? `
+            <div style="
+              position:absolute; top:10px; left:10px; bottom:80px; width:min(76%, 320px);
+              background:rgba(15,23,42,0.96); border:2px solid #38bdf8; border-radius:14px;
+              padding:12px; z-index:10; display:flex; flex-direction:column;
+            ">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <span style="font-size:14px; font-weight:900; color:#38bdf8;">${this.leftDrawer === 'bench' ? 'ベンチメンバー一覧' : 'ベンチ外メンバー一覧'}</span>
+                <button id="close-drawer" style="padding:3px 9px; border-radius:6px; border:1px solid #475569; background:#1e293b; color:#fff; font-weight:800; cursor:pointer;">×</button>
+              </div>
+              <div style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px;">
+                ${(this.leftDrawer === 'bench' ? s.bench : reserveIds).map((id, idx) => {
+                  const p = window.GameData.getPlayerById(id);
+                  return `
+                    <div class="drawer-player" data-idx="${idx}" data-id="${id}" style="border:1px solid #334155; border-radius:10px; padding:8px 10px; background:rgba(30,41,59,0.92); cursor:pointer;">
+                      <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:900;">
+                        <span style="color:#fff;">${p.name}</span>
+                        <span style="color:#38bdf8;">${p.role.toUpperCase()} / ${p.rarity}</span>
+                      </div>
+                      <div style="font-size:10px; color:#cbd5e1; margin-top:2px;">速${p.stats.speed} 蹴${p.stats.shoot} パ${p.stats.pass} 守${p.stats.defense} 体${p.stats.stamina}</div>
                     </div>
-                    <div style="font-size:11px; font-weight:900; color:#fff; margin:2px 0;">${p.name}</div>
-                    <div style="font-size:9px; color:#cbd5e1;">速${p.stats.speed} 蹴${p.stats.shoot} パ${p.stats.pass} 守${p.stats.defense} 体${p.stats.stamina}</div>
-                  </div>
-                `;
-              }).join('')}
+                  `;
+                }).join('')}
+              </div>
             </div>
-
-            <div style="display:flex; align-items:center; justify-content:space-between; margin-top:12px; padding-top:8px; border-top:1px solid #334155;">
-              <button id="btn-pos-duet" style="width:50px; height:50px; border-radius:50%; border:2px solid #facc15; background:rgba(202,138,4,0.25); color:#fde047; font-size:20px; font-weight:900; cursor:pointer;" title="ポジションデュエット">✥</button>
-              <div style="font-size:11px; color:#94a3b8;">${this.teamView === 'starters' ? '2人選ぶとポジション入替（十字ボタンで解除）' : '選手を選ぶとスタメン末尾と入替できます'}</div>
-              <button id="tab-starters" style="padding:8px 12px; border-radius:8px; border:1px solid #38bdf8; background:#0f172a; color:#38bdf8; font-weight:800; cursor:pointer;">スタメン表示</button>
-            </div>
-          </div>
+          ` : ''}
         </div>
       </div>
     `;
 
     document.getElementById('nav-back-home').addEventListener('click', () => this.renderHome());
-    document.getElementById('tab-bench').addEventListener('click', () => { this.teamView = 'bench'; this.renderTeam(); });
-    document.getElementById('tab-reserve').addEventListener('click', () => { this.teamView = 'reserve'; this.renderTeam(); });
-    document.getElementById('tab-starters').addEventListener('click', () => { this.teamView = 'starters'; this.selectedSwapIdx = null; this.renderTeam(); });
-    document.getElementById('btn-pos-duet').addEventListener('click', () => { this.teamView = 'starters'; this.selectedSwapIdx = null; this.renderTeam(); });
+    document.getElementById('btn-open-bench').addEventListener('click', () => {
+      this.leftDrawer = this.leftDrawer === 'bench' ? null : 'bench';
+      this.renderTeam();
+    });
+    document.getElementById('btn-open-reserve').addEventListener('click', () => {
+      this.leftDrawer = this.leftDrawer === 'reserve' ? null : 'reserve';
+      this.renderTeam();
+    });
+    document.getElementById('btn-pos-duet').addEventListener('click', () => {
+      this.duetMode = !this.duetMode;
+      this.selectedStarterIdx = null;
+      this.renderTeam();
+    });
 
-    this.root.querySelectorAll('.squad-card').forEach(card => {
-      card.addEventListener('click', () => {
-        const idx = Number(card.dataset.idx);
-        const id = card.dataset.id;
-        if (this.teamView === 'starters') {
-          if (this.selectedSwapIdx === null) {
-            this.selectedSwapIdx = idx;
-          } else {
-            const tmp = s.starters[this.selectedSwapIdx];
-            s.starters[this.selectedSwapIdx] = s.starters[idx];
-            s.starters[idx] = tmp;
-            this.selectedSwapIdx = null;
-            window.GameData.persist();
-          }
-          this.renderTeam();
+    const closeBtn = document.getElementById('close-drawer');
+    if (closeBtn) closeBtn.addEventListener('click', () => { this.leftDrawer = null; this.renderTeam(); });
+
+    // ピッチ上のスタメン選手タップ → 2人選ぶと入れ替え
+    this.root.querySelectorAll('.pitch-node').forEach(node => {
+      node.addEventListener('click', () => {
+        const idx = Number(node.dataset.idx);
+        if (this.selectedStarterIdx === null) {
+          this.selectedStarterIdx = idx;
         } else {
-          // ベンチ/ベンチ外 → スタメンの最後の枠と入れ替え
-          const outId = s.starters[10];
-          s.starters[10] = id;
-          if (this.teamView === 'bench') {
-            s.bench[idx] = outId;
-          } else if (!s.bench.includes(outId)) {
-            s.bench.push(outId);
-          }
-          this.teamView = 'starters';
+          const tmp = s.starters[this.selectedStarterIdx];
+          s.starters[this.selectedStarterIdx] = s.starters[idx];
+          s.starters[idx] = tmp;
+          this.selectedStarterIdx = null;
           window.GameData.persist();
-          this.renderTeam();
         }
+        this.renderTeam();
+      });
+    });
+
+    // ベンチ／ベンチ外ドロワーから選手タップ → 選択中スタメン（未選択ならCF）と入替
+    this.root.querySelectorAll('.drawer-player').forEach(card => {
+      card.addEventListener('click', () => {
+        const id = card.dataset.id;
+        const idx = Number(card.dataset.idx);
+        const targetStarterIdx = this.selectedStarterIdx !== null ? this.selectedStarterIdx : 10;
+        const outId = s.starters[targetStarterIdx];
+        s.starters[targetStarterIdx] = id;
+        if (this.leftDrawer === 'bench') {
+          s.bench[idx] = outId;
+        } else if (!s.bench.includes(outId)) {
+          s.bench.push(outId);
+        }
+        this.selectedStarterIdx = null;
+        this.leftDrawer = null;
+        window.GameData.persist();
+        this.renderTeam();
       });
     });
   },
@@ -322,7 +440,6 @@ window.GameMenu = {
     const title = isWin ? 'VICTORY!!' : (isDraw ? 'DRAW' : 'DEFEAT...');
     const color = isWin ? '#facc15' : (isDraw ? '#38bdf8' : '#f87171');
 
-    // 報酬（コインは希少！イベント勝利で50、div昇格）
     let rewardText = '';
     const mode = window.GameData.save.matchMode || 'free';
     if (isWin && mode === 'event') {
@@ -336,7 +453,7 @@ window.GameMenu = {
     window.GameData.persist();
 
     this.root.innerHTML = `
-      <div style="width:min(92vw, 440px); background:rgba(15,23,42,0.95); border:2px solid ${color}; border-radius:16px; padding:28px 24px; text-align:center;">
+      <div style="margin:auto; width:min(92vw, 440px); background:rgba(15,23,42,0.95); border:2px solid ${color}; border-radius:16px; padding:28px 24px; text-align:center;">
         <div style="font-size:12px; font-weight:800; letter-spacing:0.2em; color:#94a3b8;">FULL TIME</div>
         <h2 style="margin:8px 0 12px; font-size:38px; font-weight:900; color:${color};">${title}</h2>
         <div style="font-size:44px; font-weight:900; letter-spacing:0.12em; margin-bottom:10px;">${scoreHome} - ${scoreAway}</div>
