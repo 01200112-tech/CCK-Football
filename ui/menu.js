@@ -1,7 +1,7 @@
 // =========================================================
 // ui/menu.js
 // フルスクリーン・ホーム画面（3種BOXガチャ＋しあい/チーム/イベント）
-// イーフト風チーム画面（①ポジションデュエットON → ②選手を長押し移動）
+// イーフト風チーム画面（①ポジションデュエットON → ②長押し移動 → ③座標でCF/RWG/CB等自動表示）
 // =========================================================
 
 window.GameMenu = {
@@ -21,10 +21,34 @@ window.GameMenu = {
     { role: 'DMF', top: 50, left: 50 },
     { role: 'CMF', top: 37, left: 26 },
     { role: 'CMF', top: 37, left: 74 },
-    { role: 'LW',  top: 15, left: 20 },
-    { role: 'RW',  top: 15, left: 80 },
+    { role: 'LWG', top: 15, left: 20 },
+    { role: 'RWG', top: 15, left: 80 },
     { role: 'CF',  top: 14, left: 50 }
   ],
+
+  // 座標(top%, left%)からその場所のポジションを自動判定
+  getRoleFromCoord(top, left) {
+    if (top >= 80) return 'gk';
+    if (top >= 60) {
+      if (left < 28) return 'lb';
+      if (left > 72) return 'rb';
+      return 'cb';
+    }
+    if (top >= 44) {
+      if (left < 28) return 'lmf';
+      if (left > 72) return 'rmf';
+      return 'dmf';
+    }
+    if (top >= 28) {
+      if (left < 28) return 'lmf';
+      if (left > 72) return 'rmf';
+      return 'cm';
+    }
+    // 一番前（FWエリア）
+    if (left < 32) return 'lwg';
+    if (left > 68) return 'rwg';
+    return 'cf';
+  },
 
   init(callbacks = {}) {
     this.onStartMatch = callbacks.onStartMatch || (() => {});
@@ -259,11 +283,11 @@ window.GameMenu = {
     document.getElementById('start-free').addEventListener('click', () => launch('free'));
   },
 
-  // 3. イーフト風チーム画面（①ポジションデュエットボタンをタップ → ②選手を長押ししながら移動）
+  // 3. イーフト風チーム画面
   renderTeam() {
     const s = window.GameData.save;
     if (!Array.isArray(s.slotRoles) || s.slotRoles.length !== 11) {
-      s.slotRoles = ['gk', 'lb', 'cb', 'cb', 'rb', 'dmf', 'cm', 'cm', 'lw', 'rw', 'cf'];
+      s.slotRoles = ['gk', 'lb', 'cb', 'cb', 'rb', 'dmf', 'cm', 'cm', 'lwg', 'rwg', 'cf'];
     }
     if (!Array.isArray(s.slotCoords) || s.slotCoords.length !== 11) {
       s.slotCoords = this.pitchSlots433.map(sl => ({ top: sl.top, left: sl.left }));
@@ -302,8 +326,8 @@ window.GameMenu = {
 
           ${s.slotCoords.map((coord, idx) => {
             const p = window.GameData.getPlayerById(s.starters[idx]);
-            const rawRole = (s.slotRoles[idx] || this.pitchSlots433[idx].role).toUpperCase();
-            const showRole = rawRole === 'CM' ? 'CMF' : rawRole;
+            const rawRole = (s.slotRoles[idx] || this.getRoleFromCoord(coord.top, coord.left)).toUpperCase();
+            const showRole = rawRole === 'CM' ? 'CMF' : (rawRole === 'LW' ? 'LWG' : (rawRole === 'RW' ? 'RWG' : rawRole));
             const isSel = this.selectedStarterIdx === idx;
             const rarityColor = p.rarity === 'BIGTIME' ? '#f59e0b' : (p.rarity === 'EPIC' ? '#a855f7' : (p.rarity === 'HIGHLIGHT' ? '#0ea5e9' : '#e2e8f0'));
             return `
@@ -339,7 +363,7 @@ window.GameMenu = {
           " title="ポジションデュエット">✥</button>
 
           <div style="position:absolute; left:80px; bottom:24px; z-index:5; font-size:11px; font-weight:800; background:rgba(2,6,23,0.78); padding:4px 10px; border-radius:999px; color:${this.duetMode ? '#fde047' : '#e2e8f0'};">
-            ${this.duetMode ? 'ON：選手を長押しして移動（別の選手上で離すと入替）' : '✥をタップしてポジションデュエットON'}
+            ${this.duetMode ? 'ON：選手を長押しして移動（場所のCF/RWG等が自動表示）' : '✥をタップしてポジションデュエットON'}
           </div>
 
           ${this.leftDrawer ? `
@@ -392,16 +416,14 @@ window.GameMenu = {
 
     const pitchEl = document.getElementById('team-pitch');
 
-    // ①ポジションデュエットON → ②選手を長押ししながら移動（スマホ＆PC対応）
+    // ①ポジションデュエットON → ②選手を長押ししながら移動 → ③移動先のポジションを自動表示
     this.root.querySelectorAll('.pitch-node').forEach(node => {
       const idx = Number(node.dataset.idx);
       let holdTimer = null;
       let dragging = false;
-      let startX = 0, startY = 0;
 
       node.addEventListener('pointerdown', (e) => {
         if (!this.duetMode) {
-          // OFF時はタップで2人入替
           if (this.selectedStarterIdx === null) {
             this.selectedStarterIdx = idx;
           } else if (this.selectedStarterIdx !== idx) {
@@ -418,11 +440,8 @@ window.GameMenu = {
         }
 
         e.preventDefault();
-        startX = e.clientX;
-        startY = e.clientY;
         node.setPointerCapture(e.pointerId);
 
-        // 0.2秒の長押しで移動モード開始
         holdTimer = setTimeout(() => {
           dragging = true;
           node.style.zIndex = '25';
@@ -433,7 +452,7 @@ window.GameMenu = {
             circle.style.borderColor = '#fde047';
             circle.style.boxShadow = '0 0 22px #fde047';
           }
-        }, 200);
+        }, 150);
       });
 
       node.addEventListener('pointermove', (e) => {
@@ -443,6 +462,11 @@ window.GameMenu = {
         const topPct = Math.max(8, Math.min(92, ((e.clientY - rect.top) / rect.height) * 100));
         node.style.left = `${leftPct}%`;
         node.style.top = `${topPct}%`;
+
+        // 移動中もリアルタイムでその場所のポジション(CF/RWG/CB等)を円に表示！
+        const liveRole = this.getRoleFromCoord(topPct, leftPct).toUpperCase();
+        const circle = node.querySelector('.node-circle');
+        if (circle) circle.textContent = liveRole === 'CM' ? 'CMF' : liveRole;
       });
 
       const endHold = (e) => {
@@ -454,9 +478,8 @@ window.GameMenu = {
         const dropLeft = Math.max(8, Math.min(92, ((e.clientX - rect.left) / rect.width) * 100));
         const dropTop = Math.max(8, Math.min(92, ((e.clientY - rect.top) / rect.height) * 100));
 
-        // 別の選手に近い場所で離したら、その選手と入れ替え（場所のポジションがつく）
         let swapTargetIdx = -1;
-        let bestDist = 11; // パーセント距離
+        let bestDist = 11;
         for (let i = 0; i < s.slotCoords.length; i++) {
           if (i === idx) continue;
           const d = Math.hypot(s.slotCoords[i].left - dropLeft, s.slotCoords[i].top - dropTop);
@@ -471,8 +494,8 @@ window.GameMenu = {
           s.starters[idx] = s.starters[swapTargetIdx];
           s.starters[swapTargetIdx] = tmp;
         } else {
-          // 空きスペースで離したらその位置に移動
           s.slotCoords[idx] = { top: dropTop, left: dropLeft };
+          s.slotRoles[idx] = this.getRoleFromCoord(dropTop, dropLeft);
         }
         window.GameData.persist();
         this.renderTeam();
