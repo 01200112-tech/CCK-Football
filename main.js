@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（大型アプデv6完全版：スローイン/CK/GK追加・SB/中盤オーバーラップ・CPU強化対応）
+// main.js（大型アプデv7完全版：ガチャ＆スカッド11人・5能力値・ポジションデュエット直結）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -509,9 +509,16 @@ const GameApp = {
     const FORMS = window.FORMATIONS || fallbackForms;
     const homeForm = FORMS[window.MATCH_CONFIG.homeFormation] || FORMS['4-3-3'];
     const awayForm = FORMS[window.MATCH_CONFIG.awayFormation] || FORMS['4-3-3'];
-    const homeRoster = (window.PLAYER_UTILS && window.PLAYER_UTILS.getDefaultTeam)
-      ? window.PLAYER_UTILS.getDefaultTeam('home')
+
+    // ★GameDataのスタメン11人＆ポジションデュエット(slotRoles)を取得
+    const hasGameData = !!(window.GameData && window.GameData.save && Array.isArray(window.GameData.save.starters));
+    const homeRoster = hasGameData
+      ? window.GameData.save.starters.map(id => window.GameData.getPlayerById(id))
+      : ((window.PLAYER_UTILS && window.PLAYER_UTILS.getDefaultTeam) ? window.PLAYER_UTILS.getDefaultTeam('home') : []);
+    const homeSlotRoles = (hasGameData && Array.isArray(window.GameData.save.slotRoles))
+      ? window.GameData.save.slotRoles
       : [];
+
     const awayRoster = (window.PLAYER_UTILS && window.PLAYER_UTILS.getDefaultTeam)
       ? window.PLAYER_UTILS.getDefaultTeam('away')
       : [];
@@ -524,20 +531,40 @@ const GameApp = {
       const isHome = team === 'home';
       const baseX = (isHome ? slot.x : -slot.x) * PITCH_SCALE;
       const baseZ = (isHome ? slot.z : -slot.z) * PITCH_SCALE;
-      const rawPhys = (window.PLAYER_UTILS && data.id)
-        ? window.PLAYER_UTILS.computePhysics(data)
-        : { maxSpeed: isHome ? 9.6 : 9.8, accelRate: 13.5, kickSpeed: 38.0, curlPower: 1.25, bodyStrength: 1.0 };
+
+      let rawPhys;
+      if (isHome && hasGameData && data.stats) {
+        rawPhys = window.GameData.computePhysics(data);
+      } else if (window.PLAYER_UTILS && data.id) {
+        rawPhys = window.PLAYER_UTILS.computePhysics(data);
+      } else {
+        rawPhys = {
+          maxSpeed: isHome ? 9.6 : 9.8,
+          accelRate: 13.5,
+          kickSpeed: 38.0,
+          passPower: 1.0,
+          defenseScale: 1.0,
+          staminaScale: 1.0,
+          curlPower: 1.25,
+          bodyStrength: 1.0
+        };
+      }
 
       const phys = {
         ...rawPhys,
-        maxSpeed: rawPhys.maxSpeed * SPEED_SCALE
+        maxSpeed: rawPhys.maxSpeed * SPEED_SCALE,
+        passPower: rawPhys.passPower || 1.0,
+        defenseScale: rawPhys.defenseScale || 1.0,
+        staminaScale: rawPhys.staminaScale || 1.0
       };
+
+      const role = (isHome && homeSlotRoles[idx]) ? homeSlotRoles[idx] : (slot.role || 'cm');
 
       return {
         id: data.id || `${team}_${idx}`,
         name: data.name || (isHome ? `PLAYER ${idx + 1}` : `CPU ${idx + 1}`),
-        role: slot.role || 'cm',
-        pos: slot.pos || (slot.role || 'CM').toUpperCase(),
+        role,
+        pos: role.toUpperCase(),
         team,
         height: data.height || 180,
         weight: data.weight || 75,
@@ -622,14 +649,12 @@ const GameApp = {
     }
   },
 
-  // ★スローイン・コーナーキック・ゴールキック判定
   checkOutOfBounds() {
     if (this.ball.inGoalNet || this.ball.owner) return;
     const P = window.PITCH_CONST;
     const lastTeam = (this.ball.lastKicker && this.ball.lastKicker.team) ? this.ball.lastKicker.team : 'home';
     const restartTeam = lastTeam === 'home' ? 'away' : 'home';
 
-    // タッチライン（上下） → スローイン
     if (Math.abs(this.ball.z) > P.HALF_H + 0.5) {
       const zPos = this.ball.z > 0 ? P.HALF_H - 1.2 : -P.HALF_H + 1.2;
       const xPos = Math.max(-P.HALF_W + 2, Math.min(P.HALF_W - 2, this.ball.x));
@@ -637,16 +662,13 @@ const GameApp = {
       return;
     }
 
-    // ゴールライン（左右・ゴール外） → コーナーキック or ゴールキック
     if (Math.abs(this.ball.x) > P.HALF_W + 0.6) {
       const isRightSide = this.ball.x > 0;
       if ((isRightSide && lastTeam === 'away') || (!isRightSide && lastTeam === 'home')) {
-        // 守備側が触って出た → コーナーキック
         const cx = isRightSide ? P.HALF_W - 1.4 : -P.HALF_W + 1.4;
         const cz = this.ball.z >= 0 ? P.HALF_H - 1.4 : -P.HALF_H + 1.4;
         this.triggerSetPiece('CORNER KICK', restartTeam, cx, cz);
       } else {
-        // 攻撃側が触って出た → ゴールキック
         const gx = isRightSide ? P.HALF_W - 5.5 : -P.HALF_W + 5.5;
         this.triggerSetPiece('GOAL KICK', restartTeam, gx, 0);
       }
@@ -706,6 +728,7 @@ const GameApp = {
     const dirX = inp.moving ? inp.x : p.facingX;
     const dirZ = inp.moving ? inp.z : p.facingZ;
     const pw = Math.max(0.15, Math.min(1.0, power));
+    const passMul = (p.phys && p.phys.passPower) ? p.phys.passPower : 1.0;
 
     const bestMate = this.findBestPassTarget(p);
     let targetX, targetZ, passSpeed, loftY;
@@ -720,10 +743,10 @@ const GameApp = {
         targetX = bestMate.x + bestMate.vx * leadScale;
         targetZ = bestMate.z + bestMate.vz * leadScale;
         const exactDist = Math.hypot(targetX - p.x, targetZ - p.z);
-        passSpeed = Math.max(14, Math.min(34, (exactDist / flightTime) * 0.88));
+        passSpeed = Math.max(14, Math.min(36, (exactDist / flightTime) * 0.88 * passMul));
         bestMate.receiveTimer = 1.6;
       } else {
-        passSpeed = 24 + rawDist * 0.30 + pw * 16;
+        passSpeed = (24 + rawDist * 0.30 + pw * 16) * passMul;
         const leadTime = Math.min(0.75, rawDist / Math.max(10, passSpeed));
         targetX = bestMate.x + bestMate.vx * leadTime;
         targetZ = bestMate.z + bestMate.vz * leadTime;
@@ -738,7 +761,7 @@ const GameApp = {
       }
       this.passTargetPlayer = bestMate;
     } else {
-      passSpeed = isFly ? (18 + pw * 14) : (24 + pw * 20);
+      passSpeed = (isFly ? (18 + pw * 14) : (24 + pw * 20)) * passMul;
       targetX = p.x + dirX * (16 + pw * 16);
       targetZ = p.z + dirZ * (16 + pw * 16);
       loftY = isFly ? (3.4 + pw * 3.6) : 0.25;
@@ -871,7 +894,8 @@ const GameApp = {
     let bestD = 3.1;
     for (let i = 0; i < this.allPlayers.length; i++) {
       const p = this.allPlayers[i];
-      const pickupRange = p.isMatchUp ? 2.4 : 2.15;
+      const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
+      const pickupRange = (p.isMatchUp ? 2.4 : 2.15) * (0.85 + defScale * 0.15);
       const d = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
       if (d < pickupRange && d < bestD) { bestD = d; closest = p; }
     }
@@ -964,7 +988,8 @@ const GameApp = {
       if (this.activePlayer) {
         const inp = this.getInputDir();
         const isDash = (this.touchDash || this.keys['ShiftLeft'] || this.keys['ShiftRight']) && inp.moving && this.activePlayer.stamina > 0.05;
-        if (isDash) this.activePlayer.stamina = Math.max(0, this.activePlayer.stamina - dt * 0.22);
+        const staScale = (this.activePlayer.phys && this.activePlayer.phys.staminaScale) ? this.activePlayer.phys.staminaScale : 1.0;
+        if (isDash) this.activePlayer.stamina = Math.max(0, this.activePlayer.stamina - (dt * 0.22) / staScale);
         else this.activePlayer.stamina = Math.min(1, this.activePlayer.stamina + dt * 0.14);
 
         const hasBall = this.ball.owner === this.activePlayer;
@@ -997,7 +1022,8 @@ const GameApp = {
           targetVx = (inp.x * maxSpd * 0.88 + assistVx) * 0.62;
           targetVz = (inp.z * maxSpd * 0.88 + assistVz) * 0.62;
 
-          if (this.ball.owner && this.ball.owner.team === 'away' && bDist < 1.7) {
+          const defScale = (this.activePlayer.phys && this.activePlayer.phys.defenseScale) ? this.activePlayer.phys.defenseScale : 1.0;
+          if (this.ball.owner && this.ball.owner.team === 'away' && bDist < 1.7 * defScale) {
             const prevOwner = this.ball.owner;
             prevOwner.stealCooldown = 1.1;
             this.ball.owner = this.activePlayer;
