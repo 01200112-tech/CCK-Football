@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（大型アプデv8完全版：カスタムフォーメーション反映・ハイボールフライパス・GK強化・DFシュートブロック弱体化）
+// main.js（大型アプデv9完全版：ヘディング演出強化・GKセーブ判定調整・カスタムフォーメーション反映・ハイボールフライパス）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -429,15 +429,22 @@ const GameApp = {
       p.z += (dz / dist) * Math.min(1.4, dist * 0.45);
     }
 
-    p.headerTimer = 0.35;
+    // ★ヘディング演出を長め（0.45秒）にして大ジャンプ＋ダイビングヘッドをしっかり見せる！
+    p.headerTimer = 0.45;
+    p._headerFxSpawned = true;
     this.pendingAction = null;
     this.ball.lastKicker = p;
+
+    if (window.Renderer3D && window.Renderer3D.spawnHeaderEffect) {
+      window.Renderer3D.spawnHeaderEffect(p.x, Math.max(2.0, this.ball.y), p.z);
+    }
+
     window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
       speed: 44,
       loftY: -1.8,
       topSpin: 1.4
     });
-    window.MatchHUD.showBanner('HEADER!!', 0.9, '#38bdf8');
+    window.MatchHUD.showBanner('HEADER!!', 1.1, '#facc15');
     if (window.SoundFX) window.SoundFX.playKick(1.0);
   },
 
@@ -510,7 +517,6 @@ const GameApp = {
     const homeForm = FORMS[window.MATCH_CONFIG.homeFormation] || FORMS['4-3-3'];
     const awayForm = FORMS[window.MATCH_CONFIG.awayFormation] || FORMS['4-3-3'];
 
-    // ★GameDataのスタメン11人・ポジションデュエット(slotRoles)・カスタム配置(slotCoords)を取得
     const hasGameData = !!(window.GameData && window.GameData.save && Array.isArray(window.GameData.save.starters));
     const homeRoster = hasGameData
       ? window.GameData.save.starters.map(id => window.GameData.getPlayerById(id))
@@ -533,7 +539,6 @@ const GameApp = {
       const data = roster[idx] || {};
       const isHome = team === 'home';
 
-      // ★作ったフォーメーション(slotCoords)を試合のピッチ座標にそのまま反映！
       let baseX, baseZ;
       if (isHome && homeSlotCoords && homeSlotCoords[idx]) {
         const c = homeSlotCoords[idx];
@@ -626,6 +631,7 @@ const GameApp = {
       p.slideWonBall = false;
       p.stealCooldown = 0;
       p.headerTimer = 0;
+      p._headerFxSpawned = false;
       p.receiveTimer = 0;
       p.isMatchUp = false;
       p.facingX = p.team === 'home' ? 1 : -1;
@@ -748,7 +754,6 @@ const GameApp = {
     if (bestMate) {
       const rawDist = Math.hypot(bestMate.x - p.x, bestMate.z - p.z);
       if (isFly) {
-        // ★フライパスをもっと高いハイボールに！（ゲージを貯めるほど高く上がる）
         const g = (window.PHYSICS_CONST && window.PHYSICS_CONST.GRAVITY) ? window.PHYSICS_CONST.GRAVITY : 13.2;
         loftY = 4.5 + pw * 7.2;
         const flightTime = Math.max(0.68, (2 * loftY) / g);
@@ -817,7 +822,6 @@ const GameApp = {
       curve = p.z > 0 ? -0.28 : 0.28;
     }
 
-    // ★シュート威力は弱くせず、元の強烈なスピードをそのまま維持！
     const baseKick = p.phys ? p.phys.kickSpeed : 38;
     const shootSpeed = isCurve
       ? baseKick * (1.05 + pw * 0.58)
@@ -900,7 +904,7 @@ const GameApp = {
     else if (act.type === 'curve') this.doPlayerShoot(p, true, act.power);
   },
 
-  // ★キーパー強化＆ディフェンスのシュートブロック弱体化
+  // ★キーパーセーブ判定をマイルドに調整（1対1はしっかり決まる！）
   checkLooseBallPickup() {
     if (this.ball.owner || this.ball.kickIgnoreTimer > 0 || this.ball.inGoalNet) return;
 
@@ -914,16 +918,14 @@ const GameApp = {
       const p = this.allPlayers[i];
       const isGK = p.role === 'gk';
 
-      // キーパーは高い球・速いシュートでも広い範囲で強力にセーブ！
       if (isGK) {
-        if (this.ball.y > 4.2) continue;
-        const gkRange = isHardShot ? 4.4 : 3.6;
+        if (this.ball.y > 4.0) continue;
+        const gkRange = isHardShot ? 3.4 : 2.9;
         const d = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
         if (d < gkRange && d < bestD) { bestD = d; closest = p; }
         continue;
       }
 
-      // フィールドプレイヤー：高速シュート時はブロック判定を狭く（すり抜けやすく）
       if (this.ball.y > 2.35) continue;
       const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
       const baseRange = (p.isMatchUp ? 2.4 : 2.15) * (0.85 + defScale * 0.15);
@@ -1116,7 +1118,3 @@ const GameApp = {
     requestAnimationFrame((t) => this.loop(t));
   }
 };
-
-window.addEventListener('DOMContentLoaded', () => {
-  GameApp.init();
-});
