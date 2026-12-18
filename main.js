@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（大型アプデv9完全版：ヘディング演出強化・GKセーブ判定調整・カスタムフォーメーション反映・ハイボールフライパス）
+// main.js（大型アプデv10完全版：スライディング弱体化＆defenseScale連動・重複DOMContentLoaded削除）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -429,7 +429,6 @@ const GameApp = {
       p.z += (dz / dist) * Math.min(1.4, dist * 0.45);
     }
 
-    // ★ヘディング演出を長め（0.45秒）にして大ジャンプ＋ダイビングヘッドをしっかり見せる！
     p.headerTimer = 0.45;
     p._headerFxSpawned = true;
     this.pendingAction = null;
@@ -846,11 +845,19 @@ const GameApp = {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
     const dirZ = inp.moving ? inp.z : p.facingZ;
-    p.slideTimer = 0.44;
-    p.slideCooldown = 2.25;
+
+    // ★スライディング大幅弱体化：基本は短く・遅く・クールダウン長め
+    // ロドリなど defenseScale が高い当たり選手だけ飛距離・性能が伸びる！
+    const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
+    const defBonus = Math.max(0, defScale - 1.0);
+
+    p.slideTimer = 0.28 + defBonus * 0.22;
+    p.slideCooldown = Math.max(2.6, 4.4 - defBonus * 1.8);
     p.slideWonBall = false;
-    p.slideVx = dirX * 15.5;
-    p.slideVz = dirZ * 15.5;
+
+    const slideSpeed = 9.2 + defBonus * 8.5;
+    p.slideVx = dirX * slideSpeed;
+    p.slideVz = dirZ * slideSpeed;
   },
 
   switchCursorToClosest() {
@@ -904,7 +911,6 @@ const GameApp = {
     else if (act.type === 'curve') this.doPlayerShoot(p, true, act.power);
   },
 
-  // ★キーパーセーブ判定をマイルドに調整（1対1はしっかり決まる！）
   checkLooseBallPickup() {
     if (this.ball.owner || this.ball.kickIgnoreTimer > 0 || this.ball.inGoalNet) return;
 
@@ -1061,7 +1067,8 @@ const GameApp = {
           targetVz = (inp.z * maxSpd * 0.88 + assistVz) * 0.62;
 
           const defScale = (this.activePlayer.phys && this.activePlayer.phys.defenseScale) ? this.activePlayer.phys.defenseScale : 1.0;
-          if (this.ball.owner && this.ball.owner.team === 'away' && bDist < 1.7 * defScale) {
+          const stealRange = 1.35 + Math.max(0, defScale - 1.0) * 1.1;
+          if (this.ball.owner && this.ball.owner.team === 'away' && bDist < stealRange) {
             const prevOwner = this.ball.owner;
             prevOwner.stealCooldown = 1.1;
             this.ball.owner = this.activePlayer;
@@ -1118,9 +1125,7 @@ const GameApp = {
     requestAnimationFrame((t) => this.loop(t));
   }
 };
-window.addEventListener('DOMContentLoaded', () => {
-  GameApp.init();
-});
+
 window.addEventListener('DOMContentLoaded', () => {
   GameApp.init();
 });
