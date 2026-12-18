@@ -1118,3 +1118,6 @@ const GameApp = {
     requestAnimationFrame((t) => this.loop(t));
   }
 };
+window.addEventListener('DOMContentLoaded', () => {
+  GameApp.init();
+});
