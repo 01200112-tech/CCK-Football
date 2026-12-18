@@ -1121,3 +1121,6 @@ const GameApp = {
 window.addEventListener('DOMContentLoaded', () => {
   GameApp.init();
 });
+window.addEventListener('DOMContentLoaded', () => {
+  GameApp.init();
+});
