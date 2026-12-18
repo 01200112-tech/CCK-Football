@@ -2,6 +2,7 @@
 // ui/menu.js
 // フルスクリーン・ホーム画面（3種BOXガチャ＋しあい/チーム/ミッション）
 // 30マス赤すごろくミッション画面（30PTで無料EPIC獲得）
+// イベント戦コイン報酬15分クールタイム対応
 // イーフト風チーム画面（①ポジションデュエットON → ②長押し移動 → ③座標でCF/RWG/CB等自動表示）
 // =========================================================
 
@@ -166,7 +167,6 @@ window.GameMenu = {
     const claimed = !!s.missionClaimed;
     const canClaim = pts >= 30 && !claimed;
 
-    // 3段×10マスの蛇行すごろく座標を生成（左→右、右→左、左→右）
     const makeRow = (nums, isReverse) => {
       const list = isReverse ? [...nums].reverse() : nums;
       return `
@@ -354,7 +354,10 @@ window.GameMenu = {
         <div style="border:2px solid #facc15; border-radius:16px; padding:20px; background:rgba(113,63,18,0.38); display:flex; flex-direction:column; justify-content:space-between;">
           <div>
             <div style="font-size:26px; font-weight:900; color:#fde047;">イベント戦</div>
-            <div style="font-size:14px; color:#fef08a; margin-top:10px; line-height:1.6;">勝利で<b>コイン50</b>GET!<br>※コインは希少</div>
+            <div style="font-size:14px; color:#fef08a; margin-top:10px; line-height:1.6;">
+              勝利で<b>コイン50</b>GET!<br>
+              ※15分に1回のみ: <b>${window.GameData.eventCoinRemainText()}</b>
+            </div>
           </div>
           <button id="start-event" style="padding:14px; border:none; border-radius:10px; background:#f59e0b; color:#0f172a; font-size:17px; font-weight:900; cursor:pointer;">イベント開始</button>
         </div>
@@ -644,8 +647,11 @@ window.GameMenu = {
     let rewardText = `ミッションポイント +1 PT!（${newPts} / 30）`;
     const mode = window.GameData.save.matchMode || 'free';
     if (isWin && mode === 'event') {
-      window.GameData.save.coins += 50;
-      rewardText = `報酬: 🪙 +50 コイン! / ミッション +1 PT（${newPts}/30）`;
+      if (window.GameData.claimEventCoin(50)) {
+        rewardText = `報酬: 🪙 +50 コイン! / ミッション +1 PT（${newPts}/30）`;
+      } else {
+        rewardText = `コイン報酬クールタイム中（次回 ${window.GameData.eventCoinRemainText()}） / ミッション +1 PT（${newPts}/30）`;
+      }
     } else if (isWin && mode === 'div' && window.GameData.save.division > 1) {
       window.GameData.save.division--;
       window.GameData.save.coins += 20;
