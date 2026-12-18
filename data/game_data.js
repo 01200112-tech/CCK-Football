@@ -1,6 +1,6 @@
 // =========================================================
 // data/game_data.js
-// 5能力値・3種BOXガチャ・20分無料単発・コイン・スカッド・div1〜10・ポジションデュエット管理
+// 5能力値・3種BOXガチャ・20分無料単発・コイン・スカッド・div1〜10・ポジションデュエット・ミッション30マス管理
 // =========================================================
 
 window.GAME_STORAGE_KEY = 'cck_football_save_v1';
@@ -10,7 +10,7 @@ window.MASTER_PLAYERS = [
   { id: 'bt_messi', name: 'L. MESSI (BT)', role: 'rw', rarity: 'BIGTIME', height: 170, weight: 72, stats: { speed: 94, shoot: 98, pass: 99, defense: 68, stamina: 88 } },
   { id: 'bt_mbappe', name: 'K. MBAPPE (BT)', role: 'cf', rarity: 'BIGTIME', height: 178, weight: 75, stats: { speed: 99, shoot: 96, pass: 88, defense: 66, stamina: 92 } },
 
-  // EPIC（250BOX 2〜7位 / 150BOX 当たり）
+  // EPIC（250BOX 2〜7位 / 150BOX 当たり / ミッション30マス報酬）
   { id: 'ep_ronaldinho', name: 'RONALDINHO', role: 'lw', rarity: 'EPIC', height: 182, weight: 80, stats: { speed: 92, shoot: 93, pass: 96, defense: 62, stamina: 86 } },
   { id: 'ep_maldini', name: 'P. MALDINI', role: 'cb', rarity: 'EPIC', height: 186, weight: 85, stats: { speed: 88, shoot: 72, pass: 84, defense: 99, stamina: 94 } },
   { id: 'ep_vieira', name: 'P. VIEIRA', role: 'dmf', rarity: 'EPIC', height: 192, weight: 83, stats: { speed: 89, shoot: 82, pass: 86, defense: 98, stamina: 97 } },
@@ -49,6 +49,9 @@ window.GameData = {
       division: 10,
       matchMode: 'free',
       lastFreeSingleAt: 0,
+      // ★ミッション（すごろく30マス）用
+      missionPoints: 0,
+      missionClaimed: false,
       box250: { remaining: 250, hitsRemaining: 7, first10Discount: true, resetAt: Date.now() + 7 * 86400000 },
       box150: { remaining: 150, hitsRemaining: 3, resetAt: Date.now() + 5 * 86400000 },
       box30:  { remaining: 30,  hitsRemaining: 1 },
@@ -76,6 +79,8 @@ window.GameData = {
     if (!Array.isArray(this.save.slotRoles) || this.save.slotRoles.length !== 11) {
       this.save.slotRoles = ['gk', 'lb', 'cb', 'cb', 'rb', 'dmf', 'cm', 'cm', 'lw', 'rw', 'cf'];
     }
+    if (typeof this.save.missionPoints !== 'number') this.save.missionPoints = 0;
+    if (typeof this.save.missionClaimed !== 'boolean') this.save.missionClaimed = false;
     this.checkBoxResets();
     return this.save;
   },
@@ -93,6 +98,34 @@ window.GameData = {
       this.save.box150 = { remaining: 150, hitsRemaining: 3, resetAt: now + 5 * 86400000 };
     }
     this.persist();
+  },
+
+  // ★1試合終了ごとに呼ぶ：1ポイント加算（最大30）
+  addMissionPoint(amount = 1) {
+    this.save.missionPoints = Math.min(30, (this.save.missionPoints || 0) + amount);
+    this.persist();
+    return this.save.missionPoints;
+  },
+
+  // ★30ポイント到達で無料EPIC（150BOXの当たり枠と同じ強さ）を1人受け取る
+  claimMissionEpic() {
+    if ((this.save.missionPoints || 0) < 30) {
+      return { error: 'まだ30ポイント貯まっていません！' };
+    }
+    if (this.save.missionClaimed) {
+      return { error: 'すでに無料EPICを受け取り済みです！' };
+    }
+    const epicPool = window.MASTER_PLAYERS.filter(p => p.rarity === 'EPIC');
+    const unowned = epicPool.filter(p => !this.save.ownedIds.includes(p.id));
+    const pool = unowned.length > 0 ? unowned : epicPool;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+
+    if (!this.save.ownedIds.includes(picked.id)) {
+      this.save.ownedIds.push(picked.id);
+    }
+    this.save.missionClaimed = true;
+    this.persist();
+    return { player: picked };
   },
 
   getPlayerById(id) {
