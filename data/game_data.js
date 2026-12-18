@@ -1,6 +1,6 @@
 // =========================================================
 // data/game_data.js
-// 5能力値・3種BOXガチャ・20分無料単発・コイン・スカッド・div1〜10・ポジションデュエット・ミッション30マス管理
+// 5能力値・3種BOXガチャ・20分無料単発・15分コイン制限・コイン・スカッド・div1〜10・ポジションデュエット・ミッション30マス管理
 // =========================================================
 
 window.GAME_STORAGE_KEY = 'cck_football_save_v1';
@@ -49,6 +49,8 @@ window.GameData = {
       division: 10,
       matchMode: 'free',
       lastFreeSingleAt: 0,
+      // ★コインがもらえるイベント（ミッション）は15分に1回
+      lastEventCoinAt: 0,
       // ★ミッション（すごろく30マス）用
       missionPoints: 0,
       missionClaimed: false,
@@ -81,6 +83,7 @@ window.GameData = {
     }
     if (typeof this.save.missionPoints !== 'number') this.save.missionPoints = 0;
     if (typeof this.save.missionClaimed !== 'boolean') this.save.missionClaimed = false;
+    if (typeof this.save.lastEventCoinAt !== 'number') this.save.lastEventCoinAt = 0;
     this.checkBoxResets();
     return this.save;
   },
@@ -98,6 +101,27 @@ window.GameData = {
       this.save.box150 = { remaining: 150, hitsRemaining: 3, resetAt: now + 5 * 86400000 };
     }
     this.persist();
+  },
+
+  // ★15分に1回だけコイン報酬を受け取れるか判定
+  canClaimEventCoin() {
+    return (Date.now() - (this.save.lastEventCoinAt || 0)) >= 15 * 60 * 1000;
+  },
+
+  eventCoinRemainText() {
+    const diff = 15 * 60 * 1000 - (Date.now() - (this.save.lastEventCoinAt || 0));
+    if (diff <= 0) return '受取OK!';
+    const m = Math.floor(diff / 60000);
+    const s = Math.floor((diff % 60000) / 1000);
+    return `${m}:${String(s).padStart(2, '0')}`;
+  },
+
+  claimEventCoin(amount = 50) {
+    if (!this.canClaimEventCoin()) return false;
+    this.save.coins += amount;
+    this.save.lastEventCoinAt = Date.now();
+    this.persist();
+    return true;
   },
 
   // ★1試合終了ごとに呼ぶ：1ポイント加算（最大30）
