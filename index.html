@@ -92,9 +92,6 @@
       backdrop-filter: blur(4px);
       transition: transform 0.08s ease;
     }
-    .touch-btn:active, .touch-btn.pressed {
-      transform: scale(0.92);
-    }
     .touch-btn span.sub {
       font-size: 9px;
       font-weight: 700;
@@ -103,48 +100,50 @@
     }
 
     #btn-pass {
-      width: 72px;
-      height: 72px;
-      left: 0;
-      bottom: 8px;
-      background: rgba(34, 197, 94, 0.82);
-      font-size: 13px;
+      width: 72px; height: 72px; left: 0; bottom: 8px;
+      background: rgba(34, 197, 94, 0.82); font-size: 13px;
+      transform: scale(1.15);
     }
     #btn-through {
-      width: 64px;
-      height: 64px;
-      left: 44px;
-      top: 0;
-      background: rgba(14, 165, 233, 0.82);
-      font-size: 11px;
+      width: 64px; height: 64px; left: 44px; top: 0;
+      background: rgba(14, 165, 233, 0.82); font-size: 11px;
+      transform: scale(1.15);
     }
     #btn-shoot {
-      width: 80px;
-      height: 80px;
-      right: 4px;
-      bottom: 22px;
-      background: rgba(239, 68, 68, 0.86);
-      font-size: 14px;
+      width: 80px; height: 80px; right: 4px; bottom: 22px;
+      background: rgba(239, 68, 68, 0.86); font-size: 14px;
+      transform: scale(1.15);
     }
     #btn-dash {
-      width: 62px;
-      height: 62px;
-      right: 2px;
-      top: 0;
-      background: rgba(234, 179, 8, 0.82);
-      color: #0f172a;
-      font-size: 12px;
+      width: 62px; height: 62px; right: 2px; top: 0;
+      background: rgba(234, 179, 8, 0.82); color: #0f172a; font-size: 12px;
+      transform: scale(1.15);
+    }
+    #btn-pass.pressed, #btn-through.pressed, #btn-shoot.pressed, #btn-dash.pressed {
+      transform: scale(1.06);
+    }
+
+    /* ガチャ雷フラッシュ演出 */
+    @keyframes lightningFlash {
+      0% { opacity: 0; }
+      10% { opacity: 1; background: #fff; }
+      25% { opacity: 0.2; }
+      40% { opacity: 0.95; background: #fde047; }
+      100% { opacity: 0; }
+    }
+    .lightning-fx {
+      position: fixed;
+      inset: 0;
+      z-index: 999;
+      pointer-events: none;
+      animation: lightningFlash 0.9s ease-out forwards;
     }
   </style>
 </head>
 <body>
-  <!-- 3Dスタジアム描画エリア -->
   <div id="game-canvas-wrap"></div>
-
-  <!-- 試合中HUD -->
   <div id="game-hud"></div>
 
-  <!-- タッチパネル操作UI（試合中のみ表示） -->
   <div id="touch-controls">
     <div id="stick-zone">
       <div id="stick-knob"></div>
@@ -157,14 +156,13 @@
     </div>
   </div>
 
-  <!-- ホーム画面 / リザルト画面 -->
   <div id="game-menu"></div>
 
-  <!-- Three.js (CDN) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 
   <!-- 1. データ層 -->
   <script src="data/players.js"></script>
+  <script src="data/game_data.js"></script>
   <script src="data/formations.js"></script>
 
   <!-- 2. エンジン層 -->
@@ -181,16 +179,3 @@
   <script src="main.js"></script>
 </body>
 </html>
-#btn-pass,
-#btn-through,
-#btn-shoot,
-#btn-dash {
-  transform: scale(1.15);
-}
-
-#btn-pass.pressed,
-#btn-through.pressed,
-#btn-shoot.pressed,
-#btn-dash.pressed {
-  transform: scale(1.06);
-}
