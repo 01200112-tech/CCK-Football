@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（大型アプデv7完全版：ガチャ＆スカッド11人・5能力値・ポジションデュエット直結）
+// main.js（大型アプデv8完全版：カスタムフォーメーション反映・ハイボールフライパス・GK強化・DFシュートブロック弱体化）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -406,7 +406,7 @@ const GameApp = {
 
   canDoHeader(p) {
     if (!p || this.ball.owner || this.ball.inGoalNet) return false;
-    if (this.ball.y < 0.65 || this.ball.y > 3.5) return false;
+    if (this.ball.y < 0.65 || this.ball.y > 3.8) return false;
     const dist = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
     return dist < 4.8;
   },
@@ -510,7 +510,7 @@ const GameApp = {
     const homeForm = FORMS[window.MATCH_CONFIG.homeFormation] || FORMS['4-3-3'];
     const awayForm = FORMS[window.MATCH_CONFIG.awayFormation] || FORMS['4-3-3'];
 
-    // ★GameDataのスタメン11人＆ポジションデュエット(slotRoles)を取得
+    // ★GameDataのスタメン11人・ポジションデュエット(slotRoles)・カスタム配置(slotCoords)を取得
     const hasGameData = !!(window.GameData && window.GameData.save && Array.isArray(window.GameData.save.starters));
     const homeRoster = hasGameData
       ? window.GameData.save.starters.map(id => window.GameData.getPlayerById(id))
@@ -518,6 +518,9 @@ const GameApp = {
     const homeSlotRoles = (hasGameData && Array.isArray(window.GameData.save.slotRoles))
       ? window.GameData.save.slotRoles
       : [];
+    const homeSlotCoords = (hasGameData && Array.isArray(window.GameData.save.slotCoords))
+      ? window.GameData.save.slotCoords
+      : null;
 
     const awayRoster = (window.PLAYER_UTILS && window.PLAYER_UTILS.getDefaultTeam)
       ? window.PLAYER_UTILS.getDefaultTeam('away')
@@ -529,8 +532,17 @@ const GameApp = {
     const createPlayerObj = (slot, idx, team, roster) => {
       const data = roster[idx] || {};
       const isHome = team === 'home';
-      const baseX = (isHome ? slot.x : -slot.x) * PITCH_SCALE;
-      const baseZ = (isHome ? slot.z : -slot.z) * PITCH_SCALE;
+
+      // ★作ったフォーメーション(slotCoords)を試合のピッチ座標にそのまま反映！
+      let baseX, baseZ;
+      if (isHome && homeSlotCoords && homeSlotCoords[idx]) {
+        const c = homeSlotCoords[idx];
+        baseX = (50 - c.top) * 1.04 * PITCH_SCALE;
+        baseZ = (c.left - 50) * 0.62 * PITCH_SCALE;
+      } else {
+        baseX = (isHome ? slot.x : -slot.x) * PITCH_SCALE;
+        baseZ = (isHome ? slot.z : -slot.z) * PITCH_SCALE;
+      }
 
       let rawPhys;
       if (isHome && hasGameData && data.stats) {
@@ -736,15 +748,16 @@ const GameApp = {
     if (bestMate) {
       const rawDist = Math.hypot(bestMate.x - p.x, bestMate.z - p.z);
       if (isFly) {
+        // ★フライパスをもっと高いハイボールに！（ゲージを貯めるほど高く上がる）
         const g = (window.PHYSICS_CONST && window.PHYSICS_CONST.GRAVITY) ? window.PHYSICS_CONST.GRAVITY : 13.2;
-        loftY = 3.4 + pw * 3.6;
-        const flightTime = Math.max(0.45, (2 * loftY) / g);
-        const leadScale = Math.min(0.45, flightTime * 0.4);
+        loftY = 4.5 + pw * 7.2;
+        const flightTime = Math.max(0.68, (2 * loftY) / g);
+        const leadScale = Math.min(0.45, flightTime * 0.35);
         targetX = bestMate.x + bestMate.vx * leadScale;
         targetZ = bestMate.z + bestMate.vz * leadScale;
         const exactDist = Math.hypot(targetX - p.x, targetZ - p.z);
-        passSpeed = Math.max(14, Math.min(36, (exactDist / flightTime) * 0.88 * passMul));
-        bestMate.receiveTimer = 1.6;
+        passSpeed = Math.max(13, Math.min(34, (exactDist / flightTime) * 0.92 * passMul));
+        bestMate.receiveTimer = 2.0;
       } else {
         passSpeed = (24 + rawDist * 0.30 + pw * 16) * passMul;
         const leadTime = Math.min(0.75, rawDist / Math.max(10, passSpeed));
@@ -761,10 +774,10 @@ const GameApp = {
       }
       this.passTargetPlayer = bestMate;
     } else {
-      passSpeed = (isFly ? (18 + pw * 14) : (24 + pw * 20)) * passMul;
+      passSpeed = (isFly ? (16 + pw * 16) : (24 + pw * 20)) * passMul;
       targetX = p.x + dirX * (16 + pw * 16);
       targetZ = p.z + dirZ * (16 + pw * 16);
-      loftY = isFly ? (3.4 + pw * 3.6) : 0.25;
+      loftY = isFly ? (4.5 + pw * 7.2) : 0.25;
       this.passTargetPlayer = null;
     }
 
@@ -804,6 +817,7 @@ const GameApp = {
       curve = p.z > 0 ? -0.28 : 0.28;
     }
 
+    // ★シュート威力は弱くせず、元の強烈なスピードをそのまま維持！
     const baseKick = p.phys ? p.phys.kickSpeed : 38;
     const shootSpeed = isCurve
       ? baseKick * (1.05 + pw * 0.58)
@@ -886,20 +900,42 @@ const GameApp = {
     else if (act.type === 'curve') this.doPlayerShoot(p, true, act.power);
   },
 
+  // ★キーパー強化＆ディフェンスのシュートブロック弱体化
   checkLooseBallPickup() {
     if (this.ball.owner || this.ball.kickIgnoreTimer > 0 || this.ball.inGoalNet) return;
-    if (this.ball.y > 2.35) return;
+
+    const ballSpeed = Math.hypot(this.ball.vx, this.ball.vz);
+    const isHardShot = ballSpeed > 28;
 
     let closest = null;
-    let bestD = 3.1;
+    let bestD = 999;
+
     for (let i = 0; i < this.allPlayers.length; i++) {
       const p = this.allPlayers[i];
+      const isGK = p.role === 'gk';
+
+      // キーパーは高い球・速いシュートでも広い範囲で強力にセーブ！
+      if (isGK) {
+        if (this.ball.y > 4.2) continue;
+        const gkRange = isHardShot ? 4.4 : 3.6;
+        const d = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
+        if (d < gkRange && d < bestD) { bestD = d; closest = p; }
+        continue;
+      }
+
+      // フィールドプレイヤー：高速シュート時はブロック判定を狭く（すり抜けやすく）
+      if (this.ball.y > 2.35) continue;
       const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
-      const pickupRange = (p.isMatchUp ? 2.4 : 2.15) * (0.85 + defScale * 0.15);
+      const baseRange = (p.isMatchUp ? 2.4 : 2.15) * (0.85 + defScale * 0.15);
+      const pickupRange = isHardShot ? baseRange * 0.42 : baseRange;
       const d = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
       if (d < pickupRange && d < bestD) { bestD = d; closest = p; }
     }
+
     if (closest) {
+      if (closest.role === 'gk' && isHardShot) {
+        window.MatchHUD.showBanner('NICE SAVE!!', 0.9, '#38bdf8');
+      }
       this.ball.owner = closest;
       this.ball.lastKicker = closest;
       this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
