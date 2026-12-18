@@ -1,5 +1,5 @@
 // =========================================================
-// engine/ai_tactics.js（大型アプデv8完全版：両GK強さ統一[至近距離弱・遠距離強]・SB/中盤オーバーラップ・CPU強化）
+// engine/ai_tactics.js（完全版：両GK強さ統一・GK弱体化調整・相手AIファー隅シュート強化・SB/中盤オーバーラップ）
 // =========================================================
 
 window.AITactics = {
@@ -14,39 +14,33 @@ window.AITactics = {
     return best;
   },
 
-  // ★自分・相手の両GKで共通のポジショニング＆反応計算（至近距離シュートに弱く、遠距離シュートに強い）
+  // ★自分・相手の両GKで共通のポジショニング＆反応計算（全体的にマイルドにして決めやすく調整）
   updateGoalkeeper(p, ball, isHome, dt) {
     const P = window.PITCH_CONST;
     const goalX = isHome ? -P.HALF_W : P.HALF_W;
     const lineX = isHome ? (-P.HALF_W + 2.2) : (P.HALF_W - 2.2);
     const maxSpd = p.phys ? p.phys.maxSpeed : 7.6;
 
-    // ゴールからボールまでの距離
     const distToBall = Math.hypot(goalX - ball.x, ball.z);
-
-    // 遠距離（18m以上）ならコースを読んで先回りして強く守る
-    // 至近距離（14m以下）なら反応が遅く、横移動が間に合わない（＝フリーなら決めやすい）
     const isLongRange = distToBall > 18;
     const isCloseRange = distToBall < 14;
 
-    // シュートが飛んできているかどうか（ゴールへ向かう速いボール）
     const ballSpd = Math.hypot(ball.vx, ball.vz);
     const movingToGoal = isHome ? (ball.vx < -14) : (ball.vx > 14);
     const isShotIncoming = !ball.owner && ballSpd > 16 && movingToGoal;
 
     let targetZ = ball.z * 0.45;
     if (isShotIncoming) {
-      // ゴールライン到達時のZ座標を予測
       const tToGoal = Math.abs((lineX - ball.x) / (ball.vx || (isHome ? -1 : 1)));
       const predZ = ball.z + ball.vz * Math.min(1.5, Math.max(0, tToGoal));
       if (isLongRange) {
-        // 遠距離シュート：予測コースへしっかり寄せてセーブ！
-        targetZ = predZ * 0.96;
+        // 遠距離シュート：予測コースへ寄せる
+        targetZ = predZ * 0.90;
       } else if (isCloseRange) {
-        // 至近距離シュート：予測が甘く反応が遅れる
-        targetZ = ball.z * 0.38;
+        // 至近距離シュート：反応が遅れやすく決めやすい
+        targetZ = ball.z * 0.35;
       } else {
-        targetZ = predZ * 0.72;
+        targetZ = predZ * 0.65;
       }
     }
 
@@ -55,11 +49,11 @@ window.AITactics = {
     const dx = lineX - p.x;
     const dz = targetZ - p.z;
 
-    // 距離に応じた反応倍率（両GKまったく同じ数値）
-    const zReact = isLongRange ? 4.8 : (isCloseRange ? 2.1 : 3.4);
-    const spdMult = isLongRange ? 1.12 : (isCloseRange ? 0.78 : 0.96);
+    // 距離に応じた反応倍率（全体的にマイルドにして1対1が決まりやすく！）
+    const zReact = isLongRange ? 3.2 : (isCloseRange ? 1.3 : 2.2);
+    const spdMult = isLongRange ? 0.88 : (isCloseRange ? 0.55 : 0.72);
 
-    const vx = Math.max(-maxSpd, Math.min(maxSpd, dx * 3.2));
+    const vx = Math.max(-maxSpd, Math.min(maxSpd, dx * 3.0));
     const vz = Math.max(-maxSpd * spdMult, Math.min(maxSpd * spdMult, dz * zReact));
     this.steerPlayer(p, vx, vz, dt, ball);
   },
@@ -161,7 +155,6 @@ window.AITactics = {
         continue;
       }
 
-      // ★味方がボールを持ったときの攻撃参加（SBのオーバーラップ＆中盤の押し上げ）
       let pushX = hasBallTeam ? 12 : -10;
       let shiftZ = ball.z * 0.22;
 
@@ -221,16 +214,18 @@ window.AITactics = {
         continue;
       }
 
-      // ★CPU攻撃AI強化（ドリブルダッシュ・フライパス/クロス・シュート）
+      // ★CPU攻撃AI強化（ドリブルダッシュ・フライパス/クロス・ファー隅シュート）
       if (ball.owner === p) {
         const goalDist = Math.hypot(-P.HALF_W - p.x, -p.z);
         if (goalDist < 26) {
           ball.lastKicker = p;
-          const targetZ = (Math.random() - 0.5) * P.GOAL_W * 0.62;
+          // ★真ん中ではなく、ゴールの左右の隅（ポストギリギリ）を狙い分ける！
+          const cornerSign = (p.z > 2) ? -1 : (p.z < -2 ? 1 : (Math.random() < 0.5 ? -1 : 1));
+          const targetZ = cornerSign * P.GOAL_W * (0.36 + Math.random() * 0.11);
           window.PhysicsEngine.kickBall(ball, p, -P.HALF_W, targetZ, {
-            speed: goalDist < 15 ? 42 : 40,
-            loftY: goalDist < 15 ? (1.2 + Math.random() * 0.9) : (1.8 + Math.random() * 1.2),
-            curve: p.z > 0 ? 0.30 : -0.30
+            speed: goalDist < 15 ? 43 : 41,
+            loftY: goalDist < 15 ? (1.0 + Math.random() * 0.7) : (1.6 + Math.random() * 1.0),
+            curve: cornerSign * -0.25
           });
           if (window.SoundFX) window.SoundFX.playKick(0.95);
           continue;
