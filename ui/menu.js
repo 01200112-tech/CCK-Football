@@ -1,8 +1,7 @@
 // =========================================================
 // ui/menu.js
 // フルスクリーン・ホーム画面（3種BOXガチャ＋しあい/チーム/イベント）
-// イーフト風チーム画面（4-3-3ピッチ配置・ベンチ/ベンチ外一覧・ポジションデュエット）
-// ガチャ雷演出・div/イベント/フリー戦選択
+// イーフト風チーム画面（①ポジションデュエットON → ②選手を長押し移動）
 // =========================================================
 
 window.GameMenu = {
@@ -260,11 +259,14 @@ window.GameMenu = {
     document.getElementById('start-free').addEventListener('click', () => launch('free'));
   },
 
-  // 3. イーフト風チーム画面（ポジションデュエット＝RB→CBなどのコンバート対応）
+  // 3. イーフト風チーム画面（①ポジションデュエットボタンをタップ → ②選手を長押ししながら移動）
   renderTeam() {
     const s = window.GameData.save;
     if (!Array.isArray(s.slotRoles) || s.slotRoles.length !== 11) {
       s.slotRoles = ['gk', 'lb', 'cb', 'cb', 'rb', 'dmf', 'cm', 'cm', 'lw', 'rw', 'cf'];
+    }
+    if (!Array.isArray(s.slotCoords) || s.slotCoords.length !== 11) {
+      s.slotCoords = this.pitchSlots433.map(sl => ({ top: sl.top, left: sl.left }));
     }
     const reserveIds = window.GameData.getReserveIds();
 
@@ -288,39 +290,39 @@ window.GameMenu = {
           ">ベンチ外<br>メンバー<br><span style="font-size:12px; color:#94a3b8;">(${reserveIds.length})</span></button>
         </div>
 
-        <div style="
+        <div id="team-pitch" style="
           position:relative; border-radius:16px; border:2px solid rgba(255,255,255,0.45);
-          background:
-            repeating-linear-gradient(0deg, #1b6e35 0px, #1b6e35 36px, #217f3e 36px, #217f3e 72px);
-          overflow:hidden; min-height:0;
+          background:repeating-linear-gradient(0deg, #1b6e35 0px, #1b6e35 36px, #217f3e 36px, #217f3e 72px);
+          overflow:hidden; min-height:0; touch-action:none;
         ">
           <div style="position:absolute; top:50%; left:0; right:0; height:2px; background:rgba(255,255,255,0.35);"></div>
           <div style="position:absolute; top:50%; left:50%; width:90px; height:90px; margin:-45px 0 0 -45px; border:2px solid rgba(255,255,255,0.35); border-radius:50%;"></div>
           <div style="position:absolute; top:0; left:24%; right:24%; height:18%; border:2px solid rgba(255,255,255,0.35); border-top:none;"></div>
           <div style="position:absolute; bottom:0; left:24%; right:24%; height:18%; border:2px solid rgba(255,255,255,0.35); border-bottom:none;"></div>
 
-          ${this.pitchSlots433.map((slot, idx) => {
+          ${s.slotCoords.map((coord, idx) => {
             const p = window.GameData.getPlayerById(s.starters[idx]);
-            const rawRole = (s.slotRoles[idx] || slot.role).toUpperCase();
+            const rawRole = (s.slotRoles[idx] || this.pitchSlots433[idx].role).toUpperCase();
             const showRole = rawRole === 'CM' ? 'CMF' : rawRole;
             const isSel = this.selectedStarterIdx === idx;
             const rarityColor = p.rarity === 'BIGTIME' ? '#f59e0b' : (p.rarity === 'EPIC' ? '#a855f7' : (p.rarity === 'HIGHLIGHT' ? '#0ea5e9' : '#e2e8f0'));
             return `
               <div class="pitch-node" data-idx="${idx}" style="
-                position:absolute; top:${slot.top}%; left:${slot.left}%;
+                position:absolute; top:${coord.top}%; left:${coord.left}%;
                 transform:translate(-50%, -50%);
-                display:flex; flex-direction:column; align-items:center; cursor:pointer; z-index:4;
+                display:flex; flex-direction:column; align-items:center;
+                cursor:${this.duetMode ? 'grab' : 'pointer'}; z-index:4; touch-action:none;
               ">
-                <div style="
-                  width:46px; height:46px; border-radius:50%;
-                  border:3px solid ${this.duetMode ? '#fde047' : (isSel ? '#fde047' : rarityColor)};
+                <div class="node-circle" style="
+                  width:48px; height:48px; border-radius:50%;
+                  border:3px solid ${isSel ? '#fde047' : (this.duetMode ? '#38bdf8' : rarityColor)};
                   background:rgba(15,23,42,0.92);
-                  box-shadow:${isSel ? '0 0 16px #fde047' : '0 4px 10px rgba(0,0,0,0.6)'};
+                  box-shadow:${isSel ? '0 0 18px #fde047' : '0 4px 10px rgba(0,0,0,0.6)'};
                   display:flex; align-items:center; justify-content:center;
                   font-size:11px; font-weight:900; color:${rarityColor};
                 ">${showRole}</div>
                 <div style="
-                  margin-top:2px; background:rgba(2,6,23,0.85); color:#fff;
+                  margin-top:2px; background:rgba(2,6,23,0.88); color:#fff;
                   padding:1px 6px; border-radius:4px; font-size:9px; font-weight:800; white-space:nowrap;
                 ">${p.name.split(' ').slice(-1)[0]}</div>
               </div>
@@ -331,13 +333,13 @@ window.GameMenu = {
             position:absolute; left:14px; bottom:14px; z-index:6;
             width:58px; height:58px; border-radius:50%;
             border:2px solid ${this.duetMode ? '#fde047' : '#fff'};
-            background:${this.duetMode ? 'rgba(202,138,4,0.85)' : 'rgba(15,23,42,0.82)'};
+            background:${this.duetMode ? 'rgba(202,138,4,0.88)' : 'rgba(15,23,42,0.82)'};
             color:#fff; font-size:26px; font-weight:900; cursor:pointer;
             box-shadow:0 6px 18px rgba(0,0,0,0.55);
           " title="ポジションデュエット">✥</button>
 
-          <div style="position:absolute; left:80px; bottom:24px; z-index:5; font-size:11px; font-weight:800; background:rgba(2,6,23,0.75); padding:4px 10px; border-radius:999px; color:${this.duetMode ? '#fde047' : '#e2e8f0'};">
-            ${this.duetMode ? 'デュエットON：選手タップでRB→CB等に変更' : '選手タップで入れ替え選択'}
+          <div style="position:absolute; left:80px; bottom:24px; z-index:5; font-size:11px; font-weight:800; background:rgba(2,6,23,0.78); padding:4px 10px; border-radius:999px; color:${this.duetMode ? '#fde047' : '#e2e8f0'};">
+            ${this.duetMode ? 'ON：選手を長押しして移動（別の選手上で離すと入替）' : '✥をタップしてポジションデュエットON'}
           </div>
 
           ${this.leftDrawer ? `
@@ -388,24 +390,96 @@ window.GameMenu = {
     const closeBtn = document.getElementById('close-drawer');
     if (closeBtn) closeBtn.addEventListener('click', () => { this.leftDrawer = null; this.renderTeam(); });
 
+    const pitchEl = document.getElementById('team-pitch');
+
+    // ①ポジションデュエットON → ②選手を長押ししながら移動（スマホ＆PC対応）
     this.root.querySelectorAll('.pitch-node').forEach(node => {
-      node.addEventListener('click', () => {
-        const idx = Number(node.dataset.idx);
-        if (this.duetMode) {
-          this.openDuetModal(idx);
+      const idx = Number(node.dataset.idx);
+      let holdTimer = null;
+      let dragging = false;
+      let startX = 0, startY = 0;
+
+      node.addEventListener('pointerdown', (e) => {
+        if (!this.duetMode) {
+          // OFF時はタップで2人入替
+          if (this.selectedStarterIdx === null) {
+            this.selectedStarterIdx = idx;
+          } else if (this.selectedStarterIdx !== idx) {
+            const tmp = s.starters[this.selectedStarterIdx];
+            s.starters[this.selectedStarterIdx] = s.starters[idx];
+            s.starters[idx] = tmp;
+            this.selectedStarterIdx = null;
+            window.GameData.persist();
+          } else {
+            this.selectedStarterIdx = null;
+          }
+          this.renderTeam();
           return;
         }
-        if (this.selectedStarterIdx === null) {
-          this.selectedStarterIdx = idx;
-        } else {
-          const tmp = s.starters[this.selectedStarterIdx];
-          s.starters[this.selectedStarterIdx] = s.starters[idx];
-          s.starters[idx] = tmp;
-          this.selectedStarterIdx = null;
-          window.GameData.persist();
-        }
-        this.renderTeam();
+
+        e.preventDefault();
+        startX = e.clientX;
+        startY = e.clientY;
+        node.setPointerCapture(e.pointerId);
+
+        // 0.2秒の長押しで移動モード開始
+        holdTimer = setTimeout(() => {
+          dragging = true;
+          node.style.zIndex = '25';
+          node.style.cursor = 'grabbing';
+          const circle = node.querySelector('.node-circle');
+          if (circle) {
+            circle.style.transform = 'scale(1.22)';
+            circle.style.borderColor = '#fde047';
+            circle.style.boxShadow = '0 0 22px #fde047';
+          }
+        }, 200);
       });
+
+      node.addEventListener('pointermove', (e) => {
+        if (!dragging || !pitchEl) return;
+        const rect = pitchEl.getBoundingClientRect();
+        const leftPct = Math.max(8, Math.min(92, ((e.clientX - rect.left) / rect.width) * 100));
+        const topPct = Math.max(8, Math.min(92, ((e.clientY - rect.top) / rect.height) * 100));
+        node.style.left = `${leftPct}%`;
+        node.style.top = `${topPct}%`;
+      });
+
+      const endHold = (e) => {
+        if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+        if (!dragging || !pitchEl) return;
+        dragging = false;
+
+        const rect = pitchEl.getBoundingClientRect();
+        const dropLeft = Math.max(8, Math.min(92, ((e.clientX - rect.left) / rect.width) * 100));
+        const dropTop = Math.max(8, Math.min(92, ((e.clientY - rect.top) / rect.height) * 100));
+
+        // 別の選手に近い場所で離したら、その選手と入れ替え（場所のポジションがつく）
+        let swapTargetIdx = -1;
+        let bestDist = 11; // パーセント距離
+        for (let i = 0; i < s.slotCoords.length; i++) {
+          if (i === idx) continue;
+          const d = Math.hypot(s.slotCoords[i].left - dropLeft, s.slotCoords[i].top - dropTop);
+          if (d < bestDist) {
+            bestDist = d;
+            swapTargetIdx = i;
+          }
+        }
+
+        if (swapTargetIdx !== -1) {
+          const tmp = s.starters[idx];
+          s.starters[idx] = s.starters[swapTargetIdx];
+          s.starters[swapTargetIdx] = tmp;
+        } else {
+          // 空きスペースで離したらその位置に移動
+          s.slotCoords[idx] = { top: dropTop, left: dropLeft };
+        }
+        window.GameData.persist();
+        this.renderTeam();
+      };
+
+      node.addEventListener('pointerup', endHold);
+      node.addEventListener('pointercancel', endHold);
     });
 
     this.root.querySelectorAll('.drawer-player').forEach(card => {
@@ -426,45 +500,6 @@ window.GameMenu = {
         this.renderTeam();
       });
     });
-  },
-
-  openDuetModal(idx) {
-    const s = window.GameData.save;
-    if (!Array.isArray(s.slotRoles) || s.slotRoles.length !== 11) {
-      s.slotRoles = ['gk', 'lb', 'cb', 'cb', 'rb', 'dmf', 'cm', 'cm', 'lw', 'rw', 'cf'];
-    }
-    const p = window.GameData.getPlayerById(s.starters[idx]);
-    const raw = (s.slotRoles[idx] || p.role).toUpperCase();
-    const currentRole = raw === 'CM' ? 'CMF' : raw;
-    const roles = ['GK', 'LB', 'CB', 'RB', 'DMF', 'CMF', 'LW', 'RW', 'CF'];
-
-    const modal = document.createElement('div');
-    modal.style.cssText = 'position:fixed; inset:0; z-index:80; background:rgba(2,6,23,0.75); display:flex; align-items:center; justify-content:center;';
-    modal.innerHTML = `
-      <div style="width:min(90vw, 340px); background:#0f172a; border:2px solid #facc15; border-radius:16px; padding:18px; text-align:center;">
-        <div style="font-size:12px; font-weight:800; color:#fde047;">ポジションデュエット</div>
-        <div style="font-size:18px; font-weight:900; color:#fff; margin:4px 0;">${p.name}</div>
-        <div style="font-size:12px; color:#94a3b8; margin-bottom:12px;">現在: <b style="color:#38bdf8;">${currentRole}</b> → 変更先を選択</div>
-        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:12px;">
-          ${roles.map(r => `
-            <button data-role="${r}" style="padding:10px 0; border-radius:8px; border:1px solid ${r === currentRole ? '#facc15' : '#475569'}; background:${r === currentRole ? 'rgba(202,138,4,0.35)' : '#1e293b'}; color:#fff; font-weight:900; cursor:pointer;">${r}</button>
-          `).join('')}
-        </div>
-        <button id="duet-cancel" style="width:100%; padding:10px; border-radius:8px; border:1px solid #475569; background:#1e293b; color:#cbd5e1; font-weight:800; cursor:pointer;">キャンセル</button>
-      </div>
-    `;
-    document.body.appendChild(modal);
-
-    modal.querySelectorAll('button[data-role]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const nextRole = btn.dataset.role.toLowerCase();
-        s.slotRoles[idx] = nextRole === 'cmf' ? 'cm' : nextRole;
-        window.GameData.persist();
-        modal.remove();
-        this.renderTeam();
-      });
-    });
-    modal.querySelector('#duet-cancel').addEventListener('click', () => modal.remove());
   },
 
   showResult(scoreHome, scoreAway) {
