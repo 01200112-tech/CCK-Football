@@ -1,6 +1,6 @@
 // =========================================================
 // data/game_data.js
-// 5能力値・3種BOXガチャ・20分無料単発・コイン・スカッド・div1〜10管理
+// 5能力値・3種BOXガチャ・20分無料単発・コイン・スカッド・div1〜10・ポジションデュエット管理
 // =========================================================
 
 window.GAME_STORAGE_KEY = 'cck_football_save_v1';
@@ -61,6 +61,7 @@ window.GameData = {
         'n_gk1', 'n_lb1', 'n_cb1', 'n_cb2', 'n_rb1',
         'n_dmf1', 'n_cm1', 'n_cm2', 'n_lw1', 'n_rw1', 'n_cf1'
       ],
+      slotRoles: ['gk', 'lb', 'cb', 'cb', 'rb', 'dmf', 'cm', 'cm', 'lw', 'rw', 'cf'],
       bench: ['n_sub1', 'n_sub2', 'n_sub3']
     };
   },
@@ -71,6 +72,9 @@ window.GameData = {
       this.save = raw ? { ...this.getDefaultSave(), ...JSON.parse(raw) } : this.getDefaultSave();
     } catch (e) {
       this.save = this.getDefaultSave();
+    }
+    if (!Array.isArray(this.save.slotRoles) || this.save.slotRoles.length !== 11) {
+      this.save.slotRoles = ['gk', 'lb', 'cb', 'cb', 'rb', 'dmf', 'cm', 'cm', 'lw', 'rw', 'cf'];
     }
     this.checkBoxResets();
     return this.save;
