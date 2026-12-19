@@ -1,22 +1,43 @@
 // =========================================================
-// engine/ai_tactics.js（修正版v11：団子解消・レーン分離・CB対人マーク・攻守切り替え改善・defenseScale連動）
+// engine/ai_tactics.js（本格タクティカル版 v12）
+// ・SBの適度なオーバーラップ（ボールサイド参加＆逆サイド絞り）
+// ・中盤の空きスペース探索＆パスコース作成
+// ・FWの相手DFライン裏抜けスプリント
+// ・相手AIの攻守大幅強化（パス回し・展開・プレス＆カバー・対人マーク）
+// ・スライディングのdefenseScale連動（通常は弱め・当たり選手は強め）
 // =========================================================
 
 window.AITactics = {
-  getClosestPlayer(players, x, z) {
+  // ---------------------------------------------------------
+  // 共通ユーティリティ
+  // ---------------------------------------------------------
+  clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  },
+
+  dist(ax, az, bx, bz) {
+    return Math.hypot(bx - ax, bz - az);
+  },
+
+  getClosestPlayer(players, x, z, exclude = null) {
     let best = null;
     let bestD = Infinity;
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
+      if (p === exclude) continue;
       const d = Math.hypot(p.x - x, p.z - z);
-      if (d < bestD) { bestD = d; best = p; }
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
     }
     return best;
   },
 
-  // 味方同士が団子にならないための反発ベクトル（セパレーション）
-  getSeparation(p, teammates, minDist = 6.5) {
-    let rx = 0, rz = 0;
+  // 味方同士の団子防止（セパレーション）
+  getSeparation(p, teammates, minDist = 7.2, strength = 5.5) {
+    let rx = 0;
+    let rz = 0;
     for (let i = 0; i < teammates.length; i++) {
       const m = teammates[i];
       if (m === p || m.role === 'gk') continue;
@@ -25,14 +46,76 @@ window.AITactics = {
       const d = Math.hypot(dx, dz);
       if (d > 0.01 && d < minDist) {
         const push = (minDist - d) / minDist;
-        rx += (dx / d) * push * 5.0;
-        rz += (dz / d) * push * 5.0;
+        rx += (dx / d) * push * strength;
+        rz += (dz / d) * push * strength;
       }
     }
     return { x: rx, z: rz };
   },
 
-  // 両GK共通のポジショニング＆反応計算
+  // 指定座標から一番近い相手選手までの距離（空きスペース評価用）
+  getNearestOpponentDist(x, z, opponents) {
+    let bestD = Infinity;
+    for (let i = 0; i < opponents.length; i++) {
+      const o = opponents[i];
+      if (o.role === 'gk') continue;
+      const d = Math.hypot(o.x - x, o.z - z);
+      if (d < bestD) bestD = d;
+    }
+    return bestD;
+  },
+
+  // 相手DFラインのX座標を取得（attackDir: 1=右へ攻めるホーム, -1=左へ攻めるアウェイ）
+  getOpponentDefensiveLineX(opponents, attackDir) {
+    const defs = opponents.filter(o => o.role === 'cb' || o.role === 'lb' || o.role === 'rb');
+    if (defs.length === 0) return attackDir * 28;
+    if (attackDir === 1) {
+      let maxX = -Infinity;
+      for (let i = 0; i < defs.length; i++) {
+        if (defs[i].x > maxX) maxX = defs[i].x;
+      }
+      return maxX;
+    } else {
+      let minX = Infinity;
+      for (let i = 0; i < defs.length; i++) {
+        if (defs[i].x < minX) minX = defs[i].x;
+      }
+      return minX;
+    }
+  },
+
+  // 中盤用：ベース座標の周囲から「相手が離れていてパスが通りやすいスペース」を探す
+  findOpenSpace(anchorX, anchorZ, ball, opponents, radius = 9.0, samples = 8) {
+    const P = window.PITCH_CONST;
+    let bestX = anchorX;
+    let bestZ = anchorZ;
+    let bestScore = -Infinity;
+
+    for (let i = 0; i < samples; i++) {
+      const ang = (Math.PI * 2 * i) / samples;
+      const cx = this.clamp(anchorX + Math.cos(ang) * radius, -P.HALF_W + 6, P.HALF_W - 6);
+      const cz = this.clamp(anchorZ + Math.sin(ang) * radius, -P.HALF_H + 5, P.HALF_H - 5);
+
+      const oppDist = this.getNearestOpponentDist(cx, cz, opponents);
+      const ballDist = Math.hypot(cx - ball.x, cz - ball.z);
+
+      // ボールに近すぎず遠すぎず、相手から離れている場所を高評価
+      const distPenalty = Math.abs(ballDist - 14.0) * 0.25;
+      const score = oppDist * 1.4 - distPenalty;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestX = cx;
+        bestZ = cz;
+      }
+    }
+
+    return { x: bestX, z: bestZ };
+  },
+
+  // ---------------------------------------------------------
+  // ゴールキーパー制御（両チーム共通・距離別反応）
+  // ---------------------------------------------------------
   updateGoalkeeper(p, ball, isHome, dt) {
     const P = window.PITCH_CONST;
     const goalX = isHome ? -P.HALF_W : P.HALF_W;
@@ -47,42 +130,45 @@ window.AITactics = {
     const movingToGoal = isHome ? (ball.vx < -14) : (ball.vx > 14);
     const isShotIncoming = !ball.owner && ballSpd > 16 && movingToGoal;
 
-    let targetZ = ball.z * 0.45;
+    let targetZ = ball.z * 0.48;
     if (isShotIncoming) {
       const tToGoal = Math.abs((lineX - ball.x) / (ball.vx || (isHome ? -1 : 1)));
-      const predZ = ball.z + ball.vz * Math.min(1.5, Math.max(0, tToGoal));
+      const predZ = ball.z + ball.vz * this.clamp(tToGoal, 0, 1.5);
       if (isLongRange) targetZ = predZ * 0.90;
-      else if (isCloseRange) targetZ = ball.z * 0.35;
-      else targetZ = predZ * 0.65;
+      else if (isCloseRange) targetZ = ball.z * 0.38;
+      else targetZ = predZ * 0.68;
     }
 
-    targetZ = Math.max(-P.GOAL_W * 0.44, Math.min(P.GOAL_W * 0.44, targetZ));
+    targetZ = this.clamp(targetZ, -P.GOAL_W * 0.44, P.GOAL_W * 0.44);
 
     const dx = lineX - p.x;
     const dz = targetZ - p.z;
+    const zReact = isLongRange ? 3.2 : (isCloseRange ? 1.4 : 2.3);
+    const spdMult = isLongRange ? 0.88 : (isCloseRange ? 0.58 : 0.74);
 
-    const zReact = isLongRange ? 3.2 : (isCloseRange ? 1.3 : 2.2);
-    const spdMult = isLongRange ? 0.88 : (isCloseRange ? 0.55 : 0.72);
-
-    const vx = Math.max(-maxSpd, Math.min(maxSpd, dx * 3.0));
-    const vz = Math.max(-maxSpd * spdMult, Math.min(maxSpd * spdMult, dz * zReact));
+    const vx = this.clamp(dx * 3.0, -maxSpd, maxSpd);
+    const vz = this.clamp(dz * zReact, -maxSpd * spdMult, maxSpd * spdMult);
     this.steerPlayer(p, vx, vz, dt, ball);
   },
 
+  // ---------------------------------------------------------
+  // 移動・スライディング物理＆奪取判定（defenseScale連動）
+  // ---------------------------------------------------------
   steerPlayer(p, targetVx, targetVz, dt, ball = null) {
     const P = window.PITCH_CONST;
     if (p.slideCooldown > 0) p.slideCooldown = Math.max(0, p.slideCooldown - dt);
     if (p.stealCooldown > 0) p.stealCooldown = Math.max(0, p.stealCooldown - dt);
     if (p.headerTimer > 0) p.headerTimer = Math.max(0, p.headerTimer - dt);
 
+    // スライディング外し後の硬直
     if (p.slideRecoveryTimer > 0) {
       p.slideRecoveryTimer = Math.max(0, p.slideRecoveryTimer - dt);
       p.vx *= Math.pow(0.05, dt);
       p.vz *= Math.pow(0.05, dt);
       p.x += p.vx * dt;
       p.z += p.vz * dt;
-      p.x = Math.max(-P.HALF_W + 0.8, Math.min(P.HALF_W - 0.8, p.x));
-      p.z = Math.max(-P.HALF_H + 0.8, Math.min(P.HALF_H - 0.8, p.z));
+      p.x = this.clamp(p.x, -P.HALF_W + 0.8, P.HALF_W - 0.8);
+      p.z = this.clamp(p.z, -P.HALF_H + 0.8, P.HALF_H - 0.8);
       return;
     }
 
@@ -95,7 +181,7 @@ window.AITactics = {
       p.slideVx *= Math.pow(0.28, dt);
       p.slideVz *= Math.pow(0.28, dt);
 
-      // スライディングのボール奪取範囲：基本選手は狭く、ロドリなどdefenseScaleが高い当たり選手は広い
+      // ★スライディングの奪取範囲：通常選手は狭く、ロドリなどdefenseScaleが高い当たり選手は広い
       const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
       const defBonus = Math.max(0, defScale - 1.0);
       const slideStealRange = 1.45 + defBonus * 1.9;
@@ -106,7 +192,9 @@ window.AITactics = {
           const prevOwner = ball.owner;
           prevOwner.stealCooldown = 1.1;
           ball.owner = p;
-          ball.vx = 0; ball.vy = 0; ball.vz = 0;
+          ball.vx = 0;
+          ball.vy = 0;
+          ball.vz = 0;
           p.slideWonBall = true;
         }
       }
@@ -138,19 +226,21 @@ window.AITactics = {
       }
     }
 
-    p.x = Math.max(-P.HALF_W + 0.8, Math.min(P.HALF_W - 0.8, p.x));
-    p.z = Math.max(-P.HALF_H + 0.8, Math.min(P.HALF_H - 0.8, p.z));
+    p.x = this.clamp(p.x, -P.HALF_W + 0.8, P.HALF_W - 0.8);
+    p.z = this.clamp(p.z, -P.HALF_H + 0.8, P.HALF_H - 0.8);
   },
 
-  // ホームチーム（操作していない味方）のオフ・ザ・ボール AI
+  // ---------------------------------------------------------
+  // ホームチーム（操作していない味方AI）
+  // ---------------------------------------------------------
   updateHomeAI(homePlayers, awayPlayers, activePlayer, ball, dt) {
     const P = window.PITCH_CONST;
     const owner = ball.owner;
     const hasBallTeam = (owner && owner.team === 'home') || (!owner && ball.lastKicker && ball.lastKicker.team === 'home');
+    const oppLineX = this.getOpponentDefensiveLineX(awayPlayers, 1);
 
-    // 守備時に一番ボールに近い非操作味方1人だけプレス役に
     const nonGkHome = homePlayers.filter(p => p.role !== 'gk' && p !== activePlayer);
-    const supporter = !hasBallTeam ? this.getClosestPlayer(nonGkHome, ball.x, ball.z) : null;
+    const pressHelper = !hasBallTeam ? this.getClosestPlayer(nonGkHome, ball.x, ball.z) : null;
 
     for (let i = 0; i < homePlayers.length; i++) {
       const p = homePlayers[i];
@@ -168,62 +258,95 @@ window.AITactics = {
 
       const maxSpd = p.phys ? p.phys.maxSpeed : 7.6;
 
+      // パス受け取り時の寄せ
       if (p.receiveTimer > 0) {
         p.receiveTimer -= dt;
         const dx = ball.x - p.x;
         const dz = ball.z - p.z;
-        const dist = Math.max(0.1, Math.hypot(dx, dz));
-        this.steerPlayer(p, (dx / dist) * maxSpd * 1.15, (dz / dist) * maxSpd * 1.15, dt, ball);
+        const d = Math.max(0.1, Math.hypot(dx, dz));
+        this.steerPlayer(p, (dx / d) * maxSpd * 1.15, (dz / d) * maxSpd * 1.15, dt, ball);
         continue;
       }
 
-      // 自分のベースのレーン（左・中・右）をしっかり維持
       let tx = p.baseX;
       let tz = p.baseZ;
-      let runMult = hasBallTeam ? 1.06 : 0.96;
+      let runMult = hasBallTeam ? 1.08 : 0.98;
 
       if (hasBallTeam) {
-        // ===== 攻撃時：全員「前へ」＋「自分のレーンを保つ」 =====
+        // ===== 攻撃時 =====
+        const carrier = owner || ball;
+
         if (p.role === 'cf') {
-          tx = Math.max(p.baseX + 14, Math.min(P.HALF_W - 8, ball.x + 18));
-          tz = p.baseZ + ball.z * 0.12;
-          runMult = 1.12;
+          // ★FWの裏抜け：DFラインの少し手前〜裏へスプリント
+          const wantsRun = (carrier.x > -10);
+          tx = wantsRun ? Math.min(P.HALF_W - 6, oppLineX + 5.5) : Math.max(p.baseX + 12, oppLineX - 2.0);
+          tz = p.baseZ + ball.z * 0.14;
+          runMult = wantsRun ? 1.18 : 1.08;
         } else if (p.role === 'lw') {
-          tx = Math.max(p.baseX + 12, Math.min(P.HALF_W - 10, ball.x + 14));
-          tz = Math.min(-14, p.baseZ); // 左サイドレーンを死守してCFと重ならない
-          runMult = 1.12;
+          // 左サイドのレーンを守りながら、裏のスペースを狙う
+          const ballNearLeft = ball.z < -8;
+          tx = ballNearLeft
+            ? Math.min(P.HALF_W - 9, Math.max(ball.x + 12, oppLineX - 1.0))
+            : Math.min(P.HALF_W - 7, oppLineX + 4.0);
+          tz = ballNearLeft ? -P.HALF_H + 8 : Math.min(-12, p.baseZ);
+          runMult = 1.15;
         } else if (p.role === 'rw') {
-          tx = Math.max(p.baseX + 12, Math.min(P.HALF_W - 10, ball.x + 14));
-          tz = Math.max(14, p.baseZ);  // 右サイドレーンを死守してCFと重ならない
-          runMult = 1.12;
+          // 右サイドのレーンを守りながら、裏のスペースを狙う
+          const ballNearRight = ball.z > 8;
+          tx = ballNearRight
+            ? Math.min(P.HALF_W - 9, Math.max(ball.x + 12, oppLineX - 1.0))
+            : Math.min(P.HALF_W - 7, oppLineX + 4.0);
+          tz = ballNearRight ? P.HALF_H - 8 : Math.max(12, p.baseZ);
+          runMult = 1.15;
         } else if (p.role === 'cm') {
-          tx = Math.max(p.baseX + 10, Math.min(P.HALF_W - 16, ball.x + 10));
-          tz = p.baseZ + ball.z * 0.15;
-          runMult = 1.08;
+          // ★中盤は空きスペースを探してパスコースを作る
+          const anchorX = Math.max(p.baseX + 8, Math.min(P.HALF_W - 15, ball.x + 9));
+          const anchorZ = p.baseZ + (ball.z - p.baseZ) * 0.25;
+          const open = this.findOpenSpace(anchorX, anchorZ, ball, awayPlayers, 8.5, 8);
+          tx = open.x;
+          tz = open.z;
+          runMult = 1.10;
         } else if (p.role === 'dmf') {
-          tx = Math.max(p.baseX + 6, Math.min(P.HALF_W - 22, ball.x + 4));
-          tz = p.baseZ + ball.z * 0.2;
+          // アンカーはボールの斜め後ろの空きスペースでサポート＆バランス維持
+          const anchorX = Math.max(-P.HALF_W + 16, Math.min(P.HALF_W - 22, ball.x - 4));
+          const anchorZ = p.baseZ + ball.z * 0.22;
+          const open = this.findOpenSpace(anchorX, anchorZ, ball, awayPlayers, 6.5, 6);
+          tx = open.x;
+          tz = open.z;
+          runMult = 1.04;
         } else if (p.role === 'lb' || p.role === 'rb') {
-          tx = Math.max(p.baseX + 12, Math.min(P.HALF_W - 18, ball.x + 4));
-          tz = p.baseZ;
-          runMult = 1.06;
+          // ★サイドバックのバランス付きオーバーラップ
+          // ボールと同じサイドはしっかり上がり、逆サイドはカウンター対策で絞って残る
+          const isLeft = p.role === 'lb';
+          const isBallSide = isLeft ? (ball.z <= 4) : (ball.z >= -4);
+          if (isBallSide) {
+            // 上がりすぎない上限（相手エリア手前〜中盤奥）を設定しつつ攻撃参加
+            tx = Math.min(P.HALF_W - 16, Math.max(p.baseX + 18, ball.x + 6));
+            tz = isLeft ? Math.min(-18, p.baseZ - 2) : Math.max(18, p.baseZ + 2);
+            runMult = 1.12;
+          } else {
+            // 逆サイドのSBは中央寄りに絞ってリスク管理
+            tx = Math.min(2, Math.max(p.baseX + 6, ball.x - 10));
+            tz = isLeft ? -13 : 13;
+            runMult = 1.02;
+          }
         } else {
-          // CBは自陣〜ハーフウェイ付近でバランス維持
-          tx = Math.max(p.baseX, Math.min(0, ball.x - 16));
+          // CBはハーフウェイ付近まで押し上げてコンパクトに
+          tx = Math.max(p.baseX, Math.min(-2, ball.x - 16));
           tz = p.baseZ;
         }
       } else {
-        // ===== 守備時：自分の陣形（baseX, baseZ）を保ちつつボール側へスライド（団子にしない） =====
-        if (p === supporter && Math.hypot(ball.x - p.x, ball.z - p.z) < 15) {
-          tx = ball.x - 1.8;
+        // ===== 守備時 =====
+        if (p === pressHelper && Math.hypot(ball.x - p.x, ball.z - p.z) < 16) {
+          tx = ball.x - 2.0;
           tz = ball.z;
-          runMult = 1.05;
+          runMult = 1.06;
         } else if (p.role === 'cb') {
           tx = Math.max(-P.HALF_W + 9, Math.min(-10, ball.x - 14));
-          tz = p.baseZ + ball.z * 0.22; // 自分の左右の位置関係を維持
+          tz = p.baseZ + ball.z * 0.22;
         } else if (p.role === 'lb' || p.role === 'rb') {
           tx = Math.max(-P.HALF_W + 9, Math.min(-8, ball.x - 11));
-          tz = p.baseZ + ball.z * 0.22;
+          tz = p.baseZ + ball.z * 0.24;
         } else if (p.role === 'dmf') {
           tx = Math.max(-P.HALF_W + 15, Math.min(0, ball.x - 7));
           tz = p.baseZ + ball.z * 0.30;
@@ -233,31 +356,54 @@ window.AITactics = {
         }
       }
 
-      // 味方同士の反発（団子防止）を加算
-      const sep = this.getSeparation(p, homePlayers, 7.0);
-      tx += sep.x;
-      tz += sep.z;
-
-      tx = Math.max(-P.HALF_W + 4, Math.min(P.HALF_W - 4, tx));
-      tz = Math.max(-P.HALF_H + 3, Math.min(P.HALF_H - 3, tz));
+      const sep = this.getSeparation(p, homePlayers, 7.2, 5.2);
+      tx = this.clamp(tx + sep.x, -P.HALF_W + 4, P.HALF_W - 4);
+      tz = this.clamp(tz + sep.z, -P.HALF_H + 3, P.HALF_H - 3);
 
       const dx = tx - p.x;
       const dz = tz - p.z;
       const d = Math.hypot(dx, dz);
-      const moveSpd = d > 1.2 ? Math.min(maxSpd * runMult, d * 2.6) : 0;
+      const moveSpd = d > 1.0 ? Math.min(maxSpd * runMult, d * 2.8) : 0;
       const vx = d > 0.2 ? (dx / d) * moveSpd : 0;
       const vz = d > 0.2 ? (dz / d) * moveSpd : 0;
       this.steerPlayer(p, vx, vz, dt, ball);
     }
   },
 
-  // アウェイCPU（CB対人マーク強化・団子解消）
+  // ---------------------------------------------------------
+  // アウェイCPU（大幅強化：賢いパス回し・展開・プレス＆カバー・CB対人マーク）
+  // ---------------------------------------------------------
+  chooseBestCPUPassTarget(carrier, awayPlayers, homePlayers) {
+    let bestMate = null;
+    let bestScore = -Infinity;
+
+    for (let i = 0; i < awayPlayers.length; i++) {
+      const m = awayPlayers[i];
+      if (m === carrier || m.role === 'gk') continue;
+      const d = Math.hypot(m.x - carrier.x, m.z - carrier.z);
+      if (d < 4 || d > 52) continue;
+
+      const advance = carrier.x - m.x; // 前に進むほどプラス（左向き攻撃）
+      const openSpace = this.getNearestOpponentDist(m.x, m.z, homePlayers);
+      const score = advance * 0.75 + openSpace * 1.35 - Math.abs(d - 18) * 0.18;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestMate = m;
+      }
+    }
+    return bestMate;
+  },
+
   updateAwayCPU(awayPlayers, homePlayers, ball, dt) {
     const P = window.PITCH_CONST;
     const cpuHasBall = ball.owner && ball.owner.team === 'away';
-    const chaser = !cpuHasBall ? this.getClosestPlayer(awayPlayers.filter(p => p.role !== 'gk'), ball.x, ball.z) : null;
+    const homeLineX = this.getOpponentDefensiveLineX(homePlayers, -1);
 
-    // CPUのCBがマークすべきホームの前線（CF/LW/RW）を取得
+    const fieldAway = awayPlayers.filter(p => p.role !== 'gk');
+    const chaser = !cpuHasBall ? this.getClosestPlayer(fieldAway, ball.x, ball.z) : null;
+    const cover = !cpuHasBall ? this.getClosestPlayer(fieldAway, ball.x, ball.z, chaser) : null;
+
     const homeAttackers = homePlayers.filter(h => ['cf', 'lw', 'rw'].includes(h.role)).sort((a, b) => a.z - b.z);
     const awayCBs = awayPlayers.filter(a => a.role === 'cb').sort((a, b) => a.z - b.z);
 
@@ -266,15 +412,16 @@ window.AITactics = {
       const maxSpd = p.phys ? p.phys.maxSpeed : 7.8;
       p.isMatchUp = false;
 
+      // GK
       if (p.role === 'gk') {
         if (ball.owner === p) {
           p.aiThinkTimer -= dt;
           if (p.aiThinkTimer <= 0) {
-            p.aiThinkTimer = 0.65;
-            const mate = awayPlayers.find(m => m.role !== 'gk');
+            p.aiThinkTimer = 0.55;
+            const mate = this.chooseBestCPUPassTarget(p, awayPlayers, homePlayers) || fieldAway[0];
             if (mate) {
               ball.lastKicker = p;
-              window.PhysicsEngine.kickBall(ball, p, mate.x, mate.z, { speed: 28, loftY: 2.2 });
+              window.PhysicsEngine.kickBall(ball, p, mate.x, mate.z, { speed: 29, loftY: 2.0 });
             }
           }
           continue;
@@ -283,129 +430,154 @@ window.AITactics = {
         continue;
       }
 
+      // ===== ボール保持時（攻撃判断） =====
       if (ball.owner === p) {
         const goalDist = Math.hypot(-P.HALF_W - p.x, -p.z);
-        if (goalDist < 26) {
+
+        // 1. ゴール前なら積極的にコースを狙ってシュート
+        if (goalDist < 27) {
           ball.lastKicker = p;
           const cornerSign = (p.z > 2) ? -1 : (p.z < -2 ? 1 : (Math.random() < 0.5 ? -1 : 1));
-          const targetZ = cornerSign * P.GOAL_W * (0.36 + Math.random() * 0.11);
+          const targetZ = cornerSign * P.GOAL_W * (0.37 + Math.random() * 0.10);
           window.PhysicsEngine.kickBall(ball, p, -P.HALF_W, targetZ, {
-            speed: goalDist < 15 ? 43 : 41,
-            loftY: goalDist < 15 ? (1.0 + Math.random() * 0.7) : (1.6 + Math.random() * 1.0),
-            curve: cornerSign * -0.25
+            speed: goalDist < 15 ? 44 : 42,
+            loftY: goalDist < 15 ? (1.0 + Math.random() * 0.6) : (1.5 + Math.random() * 1.0),
+            curve: cornerSign * -0.28
           });
           if (window.SoundFX) window.SoundFX.playKick(0.95);
           continue;
         }
 
+        // 2. 近くに敵が来ているか、前方に空き味方がいれば素早くパス / フライクロス
+        const nearestOpp = this.getNearestOpponentDist(p.x, p.z, homePlayers);
         p.aiThinkTimer -= dt;
-        if (p.aiThinkTimer <= 0) {
-          p.aiThinkTimer = 0.75;
-          const forwardMates = awayPlayers.filter(m => m !== p && m.role !== 'gk' && m.x < p.x - 5);
-          if (forwardMates.length > 0 && Math.random() < 0.55) {
-            const mate = forwardMates[Math.floor(Math.random() * forwardMates.length)];
+        if (p.aiThinkTimer <= 0 || nearestOpp < 4.5) {
+          p.aiThinkTimer = 0.45 + Math.random() * 0.25;
+          const mate = this.chooseBestCPUPassTarget(p, awayPlayers, homePlayers);
+          if (mate && (nearestOpp < 6.0 || (p.x - mate.x) > 4.0 || Math.random() < 0.45)) {
             const dist = Math.hypot(mate.x - p.x, mate.z - p.z);
             ball.lastKicker = p;
 
-            if (dist > 18 || Math.abs(p.z) > 16) {
+            if (dist > 20 || (Math.abs(p.z) > 15 && p.x < 10)) {
               const g = (window.PHYSICS_CONST && window.PHYSICS_CONST.GRAVITY) ? window.PHYSICS_CONST.GRAVITY : 13.2;
-              const loftY = 4.2 + Math.random() * 2.8;
+              const loftY = 4.4 + Math.random() * 2.4;
               const flightTime = Math.max(0.55, (2 * loftY) / g);
               const tx = mate.x + mate.vx * Math.min(0.45, flightTime * 0.4);
               const tz = mate.z + mate.vz * Math.min(0.45, flightTime * 0.4);
-              const spd = Math.max(15, Math.min(34, (Math.hypot(tx - p.x, tz - p.z) / flightTime) * 0.9));
+              const spd = this.clamp((Math.hypot(tx - p.x, tz - p.z) / flightTime) * 0.92, 16, 35);
               window.PhysicsEngine.kickBall(ball, p, tx, tz, { speed: spd, loftY });
               if (window.SoundFX) window.SoundFX.playKick(0.85);
             } else {
-              window.PhysicsEngine.kickBall(ball, p, mate.x + mate.vx * 0.3, mate.z + mate.vz * 0.3, { speed: 32, loftY: 0.35 });
-              if (window.SoundFX) window.SoundFX.playKick(0.7);
+              window.PhysicsEngine.kickBall(ball, p, mate.x + mate.vx * 0.32, mate.z + mate.vz * 0.32, { speed: 34, loftY: 0.3 });
+              if (window.SoundFX) window.SoundFX.playKick(0.72);
             }
             continue;
           }
         }
 
+        // 3. パスを出さない時は敵を避けながらゴール方向へドリブル
         const dx = -P.HALF_W - p.x;
-        const dz = (0 - p.z) * 0.35;
+        const dz = (0 - p.z) * 0.32;
         const d = Math.max(0.1, Math.hypot(dx, dz));
-        const useDash = d > 18;
-        this.steerPlayer(p, (dx / d) * maxSpd * (useDash ? 1.15 : 0.96), (dz / d) * maxSpd * (useDash ? 1.15 : 0.96), dt, ball);
+        const useDash = nearestOpp > 6.5;
+        this.steerPlayer(p, (dx / d) * maxSpd * (useDash ? 1.16 : 0.98), (dz / d) * maxSpd * (useDash ? 1.16 : 0.98), dt, ball);
         continue;
       }
 
+      // ===== 守備：1人目プレス =====
       if (p === chaser) {
         const dx = ball.x - p.x;
         const dz = ball.z - p.z;
         const d = Math.max(0.1, Math.hypot(dx, dz));
 
-        if (d < 8.0 && ball.owner && ball.owner.team === 'home') {
+        if (d < 7.5 && ball.owner && ball.owner.team === 'home') {
           p.isMatchUp = true;
           p.facingX = dx / d;
           p.facingZ = dz / d;
-          const coverX = ball.x + 1.4 - p.x;
+          const coverX = ball.x + 1.2 - p.x;
           const coverZ = ball.z - p.z;
           const cd = Math.max(0.1, Math.hypot(coverX, coverZ));
-          this.steerPlayer(p, (coverX / cd) * maxSpd * 0.85, (coverZ / cd) * maxSpd * 0.85, dt, ball);
+          this.steerPlayer(p, (coverX / cd) * maxSpd * 0.92, (coverZ / cd) * maxSpd * 0.92, dt, ball);
         } else {
-          this.steerPlayer(p, (dx / d) * maxSpd * 1.18, (dz / d) * maxSpd * 1.18, dt, ball);
+          this.steerPlayer(p, (dx / d) * maxSpd * 1.22, (dz / d) * maxSpd * 1.22, dt, ball);
         }
 
+        const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
         const canSteal = !(p.stealCooldown > 0) && ball.owner && ball.owner.team === 'home' && !(ball.owner.slideTimer > 0);
-        const stealRange = p.isMatchUp ? 1.75 : 1.35;
+        const stealRange = (p.isMatchUp ? 1.8 : 1.4) * (0.9 + Math.max(0, defScale - 1.0) * 0.6);
         if (canSteal && d < stealRange) {
           ball.owner.stealCooldown = 1.0;
           ball.owner = p;
-          ball.vx = 0; ball.vy = 0; ball.vz = 0;
+          ball.vx = 0;
+          ball.vy = 0;
+          ball.vz = 0;
         }
         continue;
       }
 
+      // ===== 守備：2人目カバーリング（ゴール側を埋める） =====
+      if (p === cover && !cpuHasBall) {
+        const tx = this.clamp(ball.x + 7.5, -P.HALF_W + 8, P.HALF_W - 7);
+        const tz = this.clamp(ball.z * 0.82, -P.HALF_H + 5, P.HALF_H - 5);
+        const dx = tx - p.x;
+        const dz = tz - p.z;
+        const d = Math.hypot(dx, dz);
+        const moveSpd = d > 1.0 ? Math.min(maxSpd * 1.08, d * 2.8) : 0;
+        this.steerPlayer(p, d > 0.2 ? (dx / d) * moveSpd : 0, d > 0.2 ? (dz / d) * moveSpd : 0, dt, ball);
+        continue;
+      }
+
+      // ===== オフ・ザ・ボール（攻守） =====
       let tx = p.baseX;
       let tz = p.baseZ;
+
       if (cpuHasBall) {
         if (p.role === 'cf') {
-          tx = Math.min(p.baseX - 14, Math.max(-P.HALF_W + 8, ball.x - 16));
-          tz = p.baseZ;
+          tx = Math.max(-P.HALF_W + 7, Math.min(homeLineX - 4.0, ball.x - 16));
+          tz = p.baseZ + ball.z * 0.12;
         } else if (p.role === 'lw') {
-          tx = Math.min(p.baseX - 12, Math.max(-P.HALF_W + 10, ball.x - 12));
+          tx = Math.max(-P.HALF_W + 9, Math.min(homeLineX - 2.0, ball.x - 12));
           tz = Math.max(14, p.baseZ);
         } else if (p.role === 'rw') {
-          tx = Math.min(p.baseX - 12, Math.max(-P.HALF_W + 10, ball.x - 12));
+          tx = Math.max(-P.HALF_W + 9, Math.min(homeLineX - 2.0, ball.x - 12));
           tz = Math.min(-14, p.baseZ);
+        } else if (p.role === 'cm') {
+          const open = this.findOpenSpace(p.baseX - 10, p.baseZ + ball.z * 0.2, ball, homePlayers, 8.0, 8);
+          tx = open.x;
+          tz = open.z;
         } else {
           tx = p.baseX - 10 + (ball.x - p.baseX) * 0.25;
           tz = p.baseZ + ball.z * 0.15;
         }
       } else {
-        // CPU守備時：CBは裏に抜けたホームFWをしっかり対人マーク！
+        // CBは裏抜けホームFWをしっかり対人マーク
         if (p.role === 'cb') {
           const cbIdx = awayCBs.indexOf(p);
           const markTarget = homeAttackers[cbIdx] || homeAttackers[0];
           if (markTarget) {
-            tx = Math.min(P.HALF_W - 6, Math.max(4, markTarget.x + 3.5));
+            tx = this.clamp(markTarget.x + 3.2, 3, P.HALF_W - 6);
             tz = markTarget.z * 0.85;
           } else {
-            tx = Math.min(P.HALF_W - 8, Math.max(6, ball.x + 12));
+            tx = this.clamp(ball.x + 12, 6, P.HALF_W - 8);
             tz = p.baseZ + ball.z * 0.22;
           }
         } else if (p.role === 'dmf') {
-          tx = Math.min(P.HALF_W - 14, ball.x + 8);
+          tx = this.clamp(ball.x + 8, -4, P.HALF_W - 14);
           tz = p.baseZ + ball.z * 0.28;
         } else {
-          tx = p.baseX + (ball.x - p.baseX) * 0.25;
-          tz = p.baseZ + ball.z * 0.20;
+          tx = p.baseX + (ball.x - p.baseX) * 0.26;
+          tz = p.baseZ + ball.z * 0.22;
         }
       }
 
-      const sep = this.getSeparation(p, awayPlayers, 7.0);
-      tx += sep.x;
-      tz += sep.z;
+      const sep = this.getSeparation(p, awayPlayers, 7.2, 5.2);
+      tx = this.clamp(tx + sep.x, -P.HALF_W + 4, P.HALF_W - 4);
+      tz = this.clamp(tz + sep.z, -P.HALF_H + 3, P.HALF_H - 3);
 
-      tx = Math.max(-P.HALF_W + 4, Math.min(P.HALF_W - 4, tx));
-      tz = Math.max(-P.HALF_H + 3, Math.min(P.HALF_H - 3, tz));
       const dx = tx - p.x;
       const dz = tz - p.z;
       const d = Math.hypot(dx, dz);
-      const moveSpd = d > 1.2 ? Math.min(maxSpd * (cpuHasBall ? 1.04 : 0.98), d * 2.6) : 0;
+      const moveSpd = d > 1.1 ? Math.min(maxSpd * (cpuHasBall ? 1.08 : 1.02), d * 2.7) : 0;
       this.steerPlayer(p, d > 0.2 ? (dx / d) * moveSpd : 0, d > 0.2 ? (dz / d) * moveSpd : 0, dt, ball);
     }
   }
