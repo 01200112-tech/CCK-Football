@@ -1,9 +1,5 @@
 // =========================================================
-// ui/menu.js
-// フルスクリーン・ホーム画面（3種BOXガチャ＋しあい/チーム/ミッション）
-// 30マス赤すごろくミッション画面（30PTで無料EPIC獲得）
-// イベント戦コイン報酬15分クールタイム対応
-// イーフト風チーム画面（①ポジションデュエットON → ②長押し移動 → ③座標でCF/RWG/CB等自動表示）
+// ui/menu.js（修正版：GK判定エリア修正＆自動修復・OMF追加・LSB/RSB/RMF/LMF/RWG/LWG/CMF表記統一）
 // =========================================================
 
 window.GameMenu = {
@@ -15,36 +11,61 @@ window.GameMenu = {
   duetMode: false,
 
   pitchSlots433: [
-    { role: 'GK',  top: 86, left: 50 },
-    { role: 'LB',  top: 66, left: 16 },
-    { role: 'CB',  top: 70, left: 38 },
-    { role: 'CB',  top: 70, left: 62 },
-    { role: 'RB',  top: 66, left: 84 },
-    { role: 'DMF', top: 50, left: 50 },
-    { role: 'CMF', top: 37, left: 26 },
-    { role: 'CMF', top: 37, left: 74 },
-    { role: 'LWG', top: 15, left: 20 },
-    { role: 'RWG', top: 15, left: 80 },
-    { role: 'CF',  top: 14, left: 50 }
+    { role: 'gk',  top: 88, left: 50 },
+    { role: 'lsb', top: 68, left: 16 },
+    { role: 'cb',  top: 72, left: 38 },
+    { role: 'cb',  top: 72, left: 62 },
+    { role: 'rsb', top: 68, left: 84 },
+    { role: 'dmf', top: 52, left: 50 },
+    { role: 'cmf', top: 38, left: 28 },
+    { role: 'cmf', top: 38, left: 72 },
+    { role: 'lwg', top: 15, left: 20 },
+    { role: 'rwg', top: 15, left: 80 },
+    { role: 'cf',  top: 14, left: 50 }
   ],
+
+  // 表記を統一するヘルパー（古いセーブデータも綺麗に表示）
+  formatRoleLabel(role) {
+    const r = String(role || '').toUpperCase();
+    if (r === 'LB') return 'LSB';
+    if (r === 'RB') return 'RSB';
+    if (r === 'CM') return 'CMF';
+    if (r === 'LM') return 'LMF';
+    if (r === 'RM') return 'RMF';
+    if (r === 'LW') return 'LWG';
+    if (r === 'RW') return 'RWG';
+    if (r === 'AMF') return 'OMF';
+    return r;
+  },
 
   // 座標(top%, left%)からその場所のポジションを自動判定
   getRoleFromCoord(top, left) {
-    if (top >= 80) return 'gk';
-    if (top >= 60) {
-      if (left < 28) return 'lb';
-      if (left > 72) return 'rb';
+    // ★GKはゴール前の中央のみ！（ペナルティエリアの左右や前はCB/LSB/RSBになる）
+    if (top >= 82 && left >= 38 && left <= 62) return 'gk';
+
+    // 最終ライン（DF）
+    if (top >= 62) {
+      if (left < 28) return 'lsb';
+      if (left > 72) return 'rsb';
       return 'cb';
     }
-    if (top >= 44) {
+    // 守備的中盤（DMF / LMF / RMF）
+    if (top >= 47) {
       if (left < 28) return 'lmf';
       if (left > 72) return 'rmf';
       return 'dmf';
     }
-    if (top >= 28) {
+    // 中盤（CMF / LMF / RMF）
+    if (top >= 35) {
       if (left < 28) return 'lmf';
       if (left > 72) return 'rmf';
-      return 'cm';
+      return 'cmf';
+    }
+    // トップ下（OMF）
+    if (top >= 23) {
+      if (left < 28) return 'lwg';
+      if (left > 72) return 'rwg';
+      return 'omf';
     }
     // 一番前（FWエリア）
     if (left < 32) return 'lwg';
@@ -107,7 +128,7 @@ window.GameMenu = {
     `;
   },
 
-  // 1. ホーム画面（画面いっぱいフルスクリーン）
+  // 1. ホーム画面
   renderHome() {
     const s = window.GameData.save;
     const freeReady = window.GameData.canFreeSingle();
@@ -160,7 +181,7 @@ window.GameMenu = {
     document.getElementById('home-btn-mission').addEventListener('click', () => this.renderMission());
   },
 
-  // ★ミッション画面（30マスの赤いすごろくボード＆ゴールで無料EPIC）
+  // ミッション画面
   renderMission() {
     const s = window.GameData.save;
     const pts = Math.min(30, s.missionPoints || 0);
@@ -254,11 +275,12 @@ window.GameMenu = {
         this.renderMission();
         const area = document.getElementById('mission-reward-area');
         if (area && res.player) {
-          area.innerHTML = `⚡ ${res.player.rarity}「${res.player.name}」(${res.player.role.toUpperCase()}) を獲得しました！ ⚡`;
+          area.innerHTML = `⚡ ${res.player.rarity}「${res.player.name}」(${this.formatRoleLabel(res.player.role)}) を獲得しました！ ⚡`;
         }
       });
     }
   },
+
   gachaCardHtml(id, title, remain, sub, price, color) {
     return `
       <div id="open-${id}" style="
@@ -324,7 +346,7 @@ window.GameMenu = {
             <div style="border:2px solid ${r.isHit ? '#facc15' : '#475569'}; background:${r.isHit ? 'rgba(113,63,18,0.55)' : 'rgba(30,41,59,0.9)'}; border-radius:12px; padding:10px; text-align:center;">
               <div style="font-size:10px; font-weight:900; color:${r.isHit ? '#fde047' : '#94a3b8'};">${r.player.rarity}</div>
               <div style="font-size:13px; font-weight:900; color:#fff; margin-top:3px;">${r.player.name}</div>
-              <div style="font-size:11px; color:#38bdf8; margin-top:2px;">${r.player.role.toUpperCase()}</div>
+              <div style="font-size:11px; color:#38bdf8; margin-top:2px;">${this.formatRoleLabel(r.player.role)}</div>
             </div>
           `).join('')}
         </div>
@@ -395,12 +417,13 @@ window.GameMenu = {
   // 3. イーフト風チーム画面
   renderTeam() {
     const s = window.GameData.save;
-    if (!Array.isArray(s.slotRoles) || s.slotRoles.length !== 11) {
-      s.slotRoles = ['gk', 'lb', 'cb', 'cb', 'rb', 'dmf', 'cm', 'cm', 'lwg', 'rwg', 'cf'];
-    }
     if (!Array.isArray(s.slotCoords) || s.slotCoords.length !== 11) {
       s.slotCoords = this.pitchSlots433.map(sl => ({ top: sl.top, left: sl.left }));
     }
+    // ★今の座標からロールを自動で再計算して、GK4人バグなどを即座に修復！
+    s.slotRoles = s.slotCoords.map(c => this.getRoleFromCoord(c.top, c.left));
+    window.GameData.persist();
+
     const reserveIds = window.GameData.getReserveIds();
 
     this.root.innerHTML = `
@@ -435,8 +458,7 @@ window.GameMenu = {
 
           ${s.slotCoords.map((coord, idx) => {
             const p = window.GameData.getPlayerById(s.starters[idx]);
-            const rawRole = (s.slotRoles[idx] || this.getRoleFromCoord(coord.top, coord.left)).toUpperCase();
-            const showRole = rawRole === 'CM' ? 'CMF' : (rawRole === 'LW' ? 'LWG' : (rawRole === 'RW' ? 'RWG' : rawRole));
+            const showRole = this.formatRoleLabel(s.slotRoles[idx]);
             const isSel = this.selectedStarterIdx === idx;
             const rarityColor = p.rarity === 'BIGTIME' ? '#f59e0b' : (p.rarity === 'EPIC' ? '#a855f7' : (p.rarity === 'HIGHLIGHT' ? '#0ea5e9' : '#e2e8f0'));
             return `
@@ -472,7 +494,7 @@ window.GameMenu = {
           " title="ポジションデュエット">✥</button>
 
           <div style="position:absolute; left:80px; bottom:24px; z-index:5; font-size:11px; font-weight:800; background:rgba(2,6,23,0.78); padding:4px 10px; border-radius:999px; color:${this.duetMode ? '#fde047' : '#e2e8f0'};">
-            ${this.duetMode ? 'ON：選手を長押しして移動（場所のCF/RWG等が自動表示）' : '✥をタップしてポジションデュエットON'}
+            ${this.duetMode ? 'ON：選手を長押しして移動（CF/OMF/RWG/LSB/RSB等が自動表示）' : '✥をタップしてポジションデュエットON'}
           </div>
 
           ${this.leftDrawer ? `
@@ -492,7 +514,7 @@ window.GameMenu = {
                     <div class="drawer-player" data-idx="${idx}" data-id="${id}" style="border:1px solid #334155; border-radius:10px; padding:8px 10px; background:rgba(30,41,59,0.92); cursor:pointer;">
                       <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:900;">
                         <span style="color:#fff;">${p.name}</span>
-                        <span style="color:#38bdf8;">${p.role.toUpperCase()} / ${p.rarity}</span>
+                        <span style="color:#38bdf8;">${this.formatRoleLabel(p.role)} / ${p.rarity}</span>
                       </div>
                       <div style="font-size:10px; color:#cbd5e1; margin-top:2px;">速${p.stats.speed} 蹴${p.stats.shoot} パ${p.stats.pass} 守${p.stats.defense} 体${p.stats.stamina}</div>
                     </div>
@@ -525,7 +547,6 @@ window.GameMenu = {
 
     const pitchEl = document.getElementById('team-pitch');
 
-    // ①ポジションデュエットON → ②選手を長押ししながら移動 → ③移動先のポジションを自動表示
     this.root.querySelectorAll('.pitch-node').forEach(node => {
       const idx = Number(node.dataset.idx);
       let holdTimer = null;
@@ -572,10 +593,9 @@ window.GameMenu = {
         node.style.left = `${leftPct}%`;
         node.style.top = `${topPct}%`;
 
-        // 移動中もリアルタイムでその場所のポジション(CF/RWG/CB等)を円に表示！
-        const liveRole = this.getRoleFromCoord(topPct, leftPct).toUpperCase();
+        const liveRole = this.getRoleFromCoord(topPct, leftPct);
         const circle = node.querySelector('.node-circle');
-        if (circle) circle.textContent = liveRole === 'CM' ? 'CMF' : liveRole;
+        if (circle) circle.textContent = this.formatRoleLabel(liveRole);
       });
 
       const endHold = (e) => {
@@ -641,7 +661,6 @@ window.GameMenu = {
     const title = isWin ? 'VICTORY!!' : (isDraw ? 'DRAW' : 'DEFEAT...');
     const color = isWin ? '#facc15' : (isDraw ? '#38bdf8' : '#f87171');
 
-    // ★1試合ごとにミッションポイント +1
     const newPts = window.GameData.addMissionPoint ? window.GameData.addMissionPoint(1) : 0;
 
     let rewardText = `ミッションポイント +1 PT!（${newPts} / 30）`;
