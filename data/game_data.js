@@ -1,8 +1,27 @@
 // =========================================================
-// data/game_data.js（イベントコイン制限なし版：いつでも受取OK）
+// data/game_data.js（seasonIdリセット・チケット制・8勝ダブルアップロードマップ完全版）
 // =========================================================
 
 window.GAME_STORAGE_KEY = 'cck_football_save_v1';
+
+// ★ガチャシーズンID（ここを変えると新ガチャとして残り数・当たり枠・割引が自動リセット！）
+window.CURRENT_BOX_SEASONS = {
+  box250: 'cross_meta_v1_250',
+  box150: 'cross_meta_v1_150',
+  box30:  'cross_meta_v1_30'
+};
+
+// ★ダブル・アップ・ロードマップ（8勝制）報酬テーブル
+window.ROADMAP_REWARDS = [
+  { stage: 1, coins: 10, tickets: 0, ticket10s: 0, label: '🪙 コイン 10枚',            aiTier: 'DIV 6相当' },
+  { stage: 2, coins: 0,  tickets: 1, ticket10s: 0, label: '🎫 ガチャチケ 1枚',         aiTier: 'DIV 4相当' },
+  { stage: 3, coins: 50, tickets: 1, ticket10s: 0, label: '🎫 チケ1枚 + 🪙 50枚',     aiTier: 'DIV 2相当' },
+  { stage: 4, coins: 0,  tickets: 2, ticket10s: 0, label: '🎫 ガチャチケ 2枚',         aiTier: 'DIV 1相当' },
+  { stage: 5, coins: 0,  tickets: 3, ticket10s: 0, label: '🎫 ガチャチケ 3枚',         aiTier: '🔥 最強AI' },
+  { stage: 6, coins: 0,  tickets: 4, ticket10s: 0, label: '🎫 ガチャチケ 4枚',         aiTier: '🔥 最強AI+' },
+  { stage: 7, coins: 0,  tickets: 5, ticket10s: 0, label: '🎫 ガチャチケ 5枚',         aiTier: '💀 異次元AI' },
+  { stage: 8, coins: 0,  tickets: 0, ticket10s: 1, label: '💎 10連チケット 1枚',       aiTier: '👑 神域AI (FINAL)' }
+];
 
 // ポジション表記ゆれ吸収ヘルパー
 window.normalizeRole = function (role) {
@@ -131,15 +150,19 @@ window.GameData = {
   getDefaultSave() {
     return {
       coins: 1200,
+      gachaTickets: 0,
+      ticket10s: 0,
       division: 10,
       matchMode: 'free',
+      roadmapStreak: 0,
+      roadmapActiveStage: 1,
       lastFreeSingleAt: 0,
       lastEventCoinAt: 0,
       missionPoints: 0,
       missionClaimed: false,
-      box250: { remaining: 250, hitsRemaining: 7, first10Discount: true, resetAt: Date.now() + 7 * 86400000 },
-      box150: { remaining: 150, hitsRemaining: 3, resetAt: Date.now() + 5 * 86400000 },
-      box30:  { remaining: 30,  hitsRemaining: 1 },
+      box250: { seasonId: window.CURRENT_BOX_SEASONS.box250, remaining: 250, hitsRemaining: 7, first10Discount: true, resetAt: Date.now() + 7 * 86400000 },
+      box150: { seasonId: window.CURRENT_BOX_SEASONS.box150, remaining: 150, hitsRemaining: 3, resetAt: Date.now() + 5 * 86400000 },
+      box30:  { seasonId: window.CURRENT_BOX_SEASONS.box30,  remaining: 30,  hitsRemaining: 1 },
       ownedIds: [
         'n_gk1', 'n_lb1', 'n_cb1', 'n_cb2', 'n_rb1',
         'n_dmf1', 'n_cm1', 'n_cm2', 'n_lw1', 'n_rw1', 'n_cf1',
@@ -167,6 +190,10 @@ window.GameData = {
     if (typeof this.save.missionPoints !== 'number') this.save.missionPoints = 0;
     if (typeof this.save.missionClaimed !== 'boolean') this.save.missionClaimed = false;
     if (typeof this.save.lastEventCoinAt !== 'number') this.save.lastEventCoinAt = 0;
+    if (typeof this.save.gachaTickets !== 'number') this.save.gachaTickets = 0;
+    if (typeof this.save.ticket10s !== 'number') this.save.ticket10s = 0;
+    if (typeof this.save.roadmapStreak !== 'number') this.save.roadmapStreak = 0;
+    if (typeof this.save.roadmapActiveStage !== 'number') this.save.roadmapActiveStage = 1;
     this.checkBoxResets();
     return this.save;
   },
@@ -175,13 +202,19 @@ window.GameData = {
     try { localStorage.setItem(window.GAME_STORAGE_KEY, JSON.stringify(this.save)); } catch (e) {}
   },
 
+  // ★seasonId不一致または期限切れで自動フルリセット！
   checkBoxResets() {
     const now = Date.now();
-    if (now >= this.save.box250.resetAt) {
-      this.save.box250 = { remaining: 250, hitsRemaining: 7, first10Discount: true, resetAt: now + 7 * 86400000 };
+    const seasons = window.CURRENT_BOX_SEASONS;
+
+    if (!this.save.box250 || this.save.box250.seasonId !== seasons.box250 || now >= this.save.box250.resetAt) {
+      this.save.box250 = { seasonId: seasons.box250, remaining: 250, hitsRemaining: 7, first10Discount: true, resetAt: now + 7 * 86400000 };
     }
-    if (now >= this.save.box150.resetAt) {
-      this.save.box150 = { remaining: 150, hitsRemaining: 3, resetAt: now + 5 * 86400000 };
+    if (!this.save.box150 || this.save.box150.seasonId !== seasons.box150 || now >= this.save.box150.resetAt) {
+      this.save.box150 = { seasonId: seasons.box150, remaining: 150, hitsRemaining: 3, resetAt: now + 5 * 86400000 };
+    }
+    if (!this.save.box30 || this.save.box30.seasonId !== seasons.box30) {
+      this.save.box30 = { seasonId: seasons.box30, remaining: 30, hitsRemaining: 1 };
     }
     this.persist();
   },
@@ -200,6 +233,64 @@ window.GameData = {
     this.save.lastEventCoinAt = Date.now();
     this.persist();
     return true;
+  },
+
+  // ★ダブル・アップ・ロードマップ（8勝制）のヘルパー
+  getRoadmapReward(streak) {
+    if (streak <= 0) return null;
+    const idx = Math.min(8, Math.max(1, streak)) - 1;
+    return window.ROADMAP_REWARDS[idx];
+  },
+
+  getRoadmapAiBoost(stage) {
+    const st = Math.max(1, Math.min(8, Number(stage) || 1));
+    if (st <= 4) return 1.0;
+    if (st === 5) return 1.12;
+    if (st === 6) return 1.18;
+    if (st === 7) return 1.28; // 異次元
+    return 1.38;               // 神域（FINAL BOSS）
+  },
+
+  getAwayTeamByRoadmapStage(stage = 1) {
+    const st = Math.max(1, Math.min(8, Number(stage) || 1));
+    const pick = (id) => this.getPlayerById(id);
+    if (st === 1) return this.getAwayTeamByDivision(6);
+    if (st === 2) return this.getAwayTeamByDivision(4);
+    if (st === 3) return this.getAwayTeamByDivision(2);
+    if (st === 4) return this.getAwayTeamByDivision(1);
+    // 5〜8勝目は最強オールスター
+    return [
+      'ep_neuer', 'bt_carlos_x', 'hl_vvd', 'ep_maldini', 'bt_lahm',
+      'ep_vieira', 'ep_pirlo', 'ep_taa', 'ep_beckham', 'bt_messi', 'bt_cr7'
+    ].map(pick);
+  },
+
+  recordRoadmapResult(isWin) {
+    if (isWin) {
+      this.save.roadmapStreak = Math.min(8, (this.save.roadmapStreak || 0) + 1);
+      this.save.roadmapActiveStage = Math.min(8, this.save.roadmapStreak + 1);
+      this.persist();
+      return { streak: this.save.roadmapStreak, clearedAll: this.save.roadmapStreak >= 8 };
+    } else {
+      this.save.roadmapStreak = 0;
+      this.save.roadmapActiveStage = 1;
+      this.persist();
+      return { streak: 0, lost: true };
+    }
+  },
+
+  cashoutRoadmap() {
+    const streak = this.save.roadmapStreak || 0;
+    const reward = this.getRoadmapReward(streak);
+    if (!reward) return { error: '受け取れる報酬がありません（1勝以上が必要です）' };
+
+    this.save.coins += reward.coins || 0;
+    this.save.gachaTickets += reward.tickets || 0;
+    this.save.ticket10s += reward.ticket10s || 0;
+    this.save.roadmapStreak = 0;
+    this.save.roadmapActiveStage = 1;
+    this.persist();
+    return { reward, streak };
   },
 
   addMissionPoint(amount = 1) {
@@ -358,12 +449,23 @@ window.GameData = {
     return `${m}:${String(s).padStart(2, '0')}`;
   },
 
-  pullGacha(boxType, count, isFree = false) {
+  // ★チケット対応版 pullGacha
+  pullGacha(boxType, count, isFree = false, useTicket = false) {
     const box = this.save[boxType];
     if (!box || box.remaining < count) return { error: 'BOXの残りが足りません' };
 
     let cost = 0;
-    if (!isFree) {
+    if (isFree) {
+      this.save.lastFreeSingleAt = Date.now();
+    } else if (useTicket) {
+      if (count === 10) {
+        if ((this.save.ticket10s || 0) < 1) return { error: '10連チケットがありません' };
+        this.save.ticket10s -= 1;
+      } else {
+        if ((this.save.gachaTickets || 0) < 1) return { error: 'ガチャチケットがありません' };
+        this.save.gachaTickets -= 1;
+      }
+    } else {
       if (count === 10) {
         cost = (boxType === 'box250' && box.first10Discount) ? 500 : 900;
       } else {
@@ -374,8 +476,6 @@ window.GameData = {
       if (boxType === 'box250' && count === 10 && box.first10Discount) {
         box.first10Discount = false;
       }
-    } else {
-      this.save.lastFreeSingleAt = Date.now();
     }
 
     const results = [];
