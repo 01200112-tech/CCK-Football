@@ -1,5 +1,5 @@
 // =========================================================
-// data/game_data.js（seasonIdリセット・チケット制・8勝ダブルアップロードマップ完全版）
+// data/game_data.js（seasonIdリセット・チケット制・8勝ダブルアップロードマップ・30分300コイン完全版）
 // =========================================================
 
 window.GAME_STORAGE_KEY = 'cck_football_save_v1';
@@ -219,16 +219,23 @@ window.GameData = {
     this.persist();
   },
 
-  // ★イベントコインはいつでも受け取りOK！
+  // ★イベントコインは30分に1回受け取りOK！
   canClaimEventCoin() {
-    return true;
+    const cooldown = 30 * 60 * 1000;
+    return (Date.now() - (this.save.lastEventCoinAt || 0)) >= cooldown;
   },
 
   eventCoinRemainText() {
-    return 'いつでもOK!';
+    const cooldown = 30 * 60 * 1000;
+    const diff = cooldown - (Date.now() - (this.save.lastEventCoinAt || 0));
+    if (diff <= 0) return '受取OK!';
+    const m = Math.floor(diff / 60000);
+    const s = Math.floor((diff % 60000) / 1000);
+    return `あと ${m}:${String(s).padStart(2, '0')}`;
   },
 
-  claimEventCoin(amount = 50) {
+  claimEventCoin(amount = 300) {
+    if (!this.canClaimEventCoin()) return false;
     this.save.coins += amount;
     this.save.lastEventCoinAt = Date.now();
     this.persist();
