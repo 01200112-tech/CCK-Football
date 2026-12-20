@@ -1,5 +1,5 @@
 // =========================================================
-// engine/ai_tactics.js（大型アプデ完全版：dribbleSpeed / dribbleShield / passAccuracy連動）
+// engine/ai_tactics.js（守備弱体化＆ロードマップ5段階〜異次元AI完全版）
 // =========================================================
 
 window.AITactics = {
@@ -12,6 +12,17 @@ window.AITactics = {
 
   dist(ax, az, bx, bz) {
     return Math.hypot(bx - ax, bz - az);
+  },
+
+  // 現在のロードマップ用AI強化倍率を取得（通常戦は 1.0）
+  getRoadmapBoost() {
+    if (!window.GameData || !window.GameData.save) return 1.0;
+    if (window.GameData.save.matchMode !== 'roadmap') return 1.0;
+    const stage = window.GameData.save.roadmapActiveStage || 1;
+    if (typeof window.GameData.getRoadmapAiBoost === 'function') {
+      return window.GameData.getRoadmapAiBoost(stage);
+    }
+    return 1.0;
   },
 
   getClosestPlayer(players, x, z, exclude = null) {
@@ -48,7 +59,6 @@ window.AITactics = {
     return { x: rx, z: rz };
   },
 
-  // 指定座標から一番近い相手選手までの距離（空きスペース評価用）
   getNearestOpponentDist(x, z, opponents) {
     let bestD = Infinity;
     for (let i = 0; i < opponents.length; i++) {
@@ -60,7 +70,6 @@ window.AITactics = {
     return bestD;
   },
 
-  // 相手DFラインのX座標を取得（attackDir: 1=右へ攻めるホーム, -1=左へ攻めるアウェイ）
   getOpponentDefensiveLineX(opponents, attackDir) {
     const defs = opponents.filter(o =>
       ['cb', 'lb', 'rb', 'lsb', 'rsb'].includes(o.role)
@@ -81,7 +90,6 @@ window.AITactics = {
     }
   },
 
-  // 中盤用：ベース座標の周囲から「相手が離れていてパスが通りやすいスペース」を探す
   findOpenSpace(anchorX, anchorZ, ball, opponents, radius = 9.0, samples = 8) {
     const P = window.PITCH_CONST;
     let bestX = anchorX;
@@ -116,7 +124,8 @@ window.AITactics = {
     const P = window.PITCH_CONST;
     const goalX = isHome ? -P.HALF_W : P.HALF_W;
     const lineX = isHome ? (-P.HALF_W + 2.2) : (P.HALF_W - 2.2);
-    const maxSpd = p.phys ? p.phys.maxSpeed : 7.6;
+    const boost = !isHome ? this.getRoadmapBoost() : 1.0;
+    const maxSpd = (p.phys ? p.phys.maxSpeed : 7.6) * (isHome ? 1.0 : Math.min(1.22, 1.0 + (boost - 1.0) * 0.55));
 
     const distToBall = Math.hypot(goalX - ball.x, ball.z);
     const isLongRange = distToBall > 18;
@@ -131,7 +140,7 @@ window.AITactics = {
       const tToGoal = Math.abs((lineX - ball.x) / (ball.vx || (isHome ? -1 : 1)));
       const predZ = ball.z + ball.vz * this.clamp(tToGoal, 0, 1.5);
       if (isLongRange) targetZ = predZ * 0.90;
-      else if (isCloseRange) targetZ = ball.z * 0.38;
+      else if (isCloseRange) targetZ = ball.z * (isHome ? 0.38 : Math.min(0.68, 0.38 + (boost - 1.0) * 0.6));
       else targetZ = predZ * 0.68;
     }
 
@@ -139,7 +148,7 @@ window.AITactics = {
 
     const dx = lineX - p.x;
     const dz = targetZ - p.z;
-    const zReact = isLongRange ? 3.2 : (isCloseRange ? 1.4 : 2.3);
+    const zReact = (isLongRange ? 3.2 : (isCloseRange ? 1.4 : 2.3)) * (isHome ? 1.0 : boost);
     const spdMult = isLongRange ? 0.88 : (isCloseRange ? 0.58 : 0.74);
 
     const vx = this.clamp(dx * 3.0, -maxSpd, maxSpd);
@@ -148,7 +157,7 @@ window.AITactics = {
   },
 
   // ---------------------------------------------------------
-  // 移動・スライディング物理＆奪取判定（dribbleShield + defenseScale連動）
+  // 移動・スライディング物理＆奪取判定（★奪取範囲を全体的に弱体化）
   // ---------------------------------------------------------
   steerPlayer(p, targetVx, targetVz, dt, ball = null) {
     const P = window.PITCH_CONST;
@@ -156,7 +165,6 @@ window.AITactics = {
     if (p.stealCooldown > 0) p.stealCooldown = Math.max(0, p.stealCooldown - dt);
     if (p.headerTimer > 0) p.headerTimer = Math.max(0, p.headerTimer - dt);
 
-    // スライディング外し後の硬直
     if (p.slideRecoveryTimer > 0) {
       p.slideRecoveryTimer = Math.max(0, p.slideRecoveryTimer - dt);
       p.vx *= Math.pow(0.05, dt);
@@ -177,19 +185,19 @@ window.AITactics = {
       p.slideVx *= Math.pow(0.28, dt);
       p.slideVz *= Math.pow(0.28, dt);
 
-      // ★スライディング奪取範囲：保持者のdribbleShield（取られにくさ）を反映！
+      // ★スライディング奪取範囲を約30%弱体化（1.32 -> 0.92）
       const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
       const defBonus = Math.max(0, defScale - 1.0);
       const ownerShield = (ball && ball.owner && ball.owner.phys && ball.owner.phys.dribbleShield)
         ? ball.owner.phys.dribbleShield
         : 1.0;
-      const slideStealRange = (1.32 + defBonus * 1.9) / Math.max(0.75, ownerShield);
+      const slideStealRange = (0.92 + defBonus * 1.15) / Math.max(0.75, ownerShield);
 
       if (ball && ball.owner && ball.owner.team !== p.team) {
         const d = Math.hypot(ball.x - p.x, ball.z - p.z);
         if (d < slideStealRange) {
           const prevOwner = ball.owner;
-          prevOwner.stealCooldown = 1.1;
+          prevOwner.stealCooldown = 1.15;
           ball.owner = p;
           ball.vx = 0;
           ball.vy = 0;
@@ -201,10 +209,10 @@ window.AITactics = {
       if (p.slideTimer <= 0) {
         if (p.slideWonBall) {
           p.slideRecoveryTimer = 0;
-          p.slideCooldown = Math.max(0.6, 1.4 - defBonus * 0.8);
+          p.slideCooldown = Math.max(0.7, 1.5 - defBonus * 0.7);
           p.slideWonBall = false;
         } else {
-          p.slideRecoveryTimer = Math.max(0.7, 1.2 - defBonus * 0.45);
+          p.slideRecoveryTimer = Math.max(0.75, 1.25 - defBonus * 0.4);
         }
       }
     } else {
@@ -367,7 +375,7 @@ window.AITactics = {
   },
 
   // ---------------------------------------------------------
-  // アウェイCPU
+  // アウェイCPU（★ロードマップ5〜8勝目で最強〜異次元AI化）
   // ---------------------------------------------------------
   chooseBestCPUPassTarget(carrier, awayPlayers, homePlayers) {
     let bestMate = null;
@@ -393,6 +401,7 @@ window.AITactics = {
 
   updateAwayCPU(awayPlayers, homePlayers, ball, dt) {
     const P = window.PITCH_CONST;
+    const boost = this.getRoadmapBoost(); // 通常1.0 / 5勝1.12 / 6勝1.18 / 7勝1.28 / 8勝1.38
     const cpuHasBall = ball.owner && ball.owner.team === 'away';
     const homeLineX = this.getOpponentDefensiveLineX(homePlayers, -1);
 
@@ -407,9 +416,9 @@ window.AITactics = {
 
     for (let i = 0; i < awayPlayers.length; i++) {
       const p = awayPlayers[i];
-      const maxSpd = p.phys ? p.phys.maxSpeed : 7.8;
-      const dribbleSpd = (p.phys && p.phys.dribbleSpeed) ? p.phys.dribbleSpeed : maxSpd;
-      const passAcc = (p.phys && p.phys.passAccuracy) ? p.phys.passAccuracy : 0.92;
+      const maxSpd = (p.phys ? p.phys.maxSpeed : 7.8) * boost;
+      const dribbleSpd = ((p.phys && p.phys.dribbleSpeed) ? p.phys.dribbleSpeed : maxSpd) * boost;
+      const passAcc = Math.min(1.0, ((p.phys && p.phys.passAccuracy) ? p.phys.passAccuracy : 0.92) + (boost - 1.0) * 0.35);
       p.isMatchUp = false;
 
       // GK
@@ -417,11 +426,11 @@ window.AITactics = {
         if (ball.owner === p) {
           p.aiThinkTimer -= dt;
           if (p.aiThinkTimer <= 0) {
-            p.aiThinkTimer = 0.55;
+            p.aiThinkTimer = Math.max(0.25, 0.55 / boost);
             const mate = this.chooseBestCPUPassTarget(p, awayPlayers, homePlayers) || fieldAway[0];
             if (mate) {
               ball.lastKicker = p;
-              window.PhysicsEngine.kickBall(ball, p, mate.x, mate.z, { speed: 29, loftY: 2.0 });
+              window.PhysicsEngine.kickBall(ball, p, mate.x, mate.z, { speed: 29 * Math.min(1.2, boost), loftY: 2.0 });
             }
           }
           continue;
@@ -430,31 +439,32 @@ window.AITactics = {
         continue;
       }
 
-      // ===== ボール保持時（ドリブル速度にdribbleSpeedを使用） =====
+      // ===== ボール保持時 =====
       if (ball.owner === p) {
         const goalDist = Math.hypot(-P.HALF_W - p.x, -p.z);
 
-        // 1. ゴール前ならコースを狙ってシュート
-        if (goalDist < 27) {
+        // 1. ゴール前ならコースを狙ってシュート（異次元AIは遠目でも強烈）
+        if (goalDist < (boost > 1.2 ? 32 : 27)) {
           ball.lastKicker = p;
           const cornerSign = (p.z > 2) ? -1 : (p.z < -2 ? 1 : (Math.random() < 0.5 ? -1 : 1));
           const targetZ = cornerSign * P.GOAL_W * (0.37 + Math.random() * 0.10);
+          const shotSpd = (goalDist < 15 ? 44 : 42) * Math.min(1.22, boost);
           window.PhysicsEngine.kickBall(ball, p, -P.HALF_W, targetZ, {
-            speed: goalDist < 15 ? 44 : 42,
-            loftY: goalDist < 15 ? (1.0 + Math.random() * 0.6) : (1.5 + Math.random() * 1.0),
-            curve: cornerSign * -0.28
+            speed: shotSpd,
+            loftY: goalDist < 15 ? (1.0 + Math.random() * 0.5) : (1.5 + Math.random() * 0.9),
+            curve: cornerSign * -0.32
           });
           if (window.SoundFX) window.SoundFX.playKick(0.95);
           continue;
         }
 
-        // 2. パス判断（passAccuracy連動のわずかなズレあり）
+        // 2. パス判断
         const nearestOpp = this.getNearestOpponentDist(p.x, p.z, homePlayers);
         p.aiThinkTimer -= dt;
-        const shouldPass = (nearestOpp < 4.8) || (p.aiThinkTimer <= 0 && nearestOpp < 8.5 && Math.random() < 0.50);
+        const shouldPass = (nearestOpp < (4.8 * Math.min(1.25, boost))) || (p.aiThinkTimer <= 0 && nearestOpp < 8.5 && Math.random() < 0.55);
 
         if (shouldPass) {
-          p.aiThinkTimer = 0.60 + Math.random() * 0.35;
+          p.aiThinkTimer = Math.max(0.22, (0.60 + Math.random() * 0.30) / boost);
           const mate = this.chooseBestCPUPassTarget(p, awayPlayers, homePlayers);
           if (mate) {
             const dist = Math.hypot(mate.x - p.x, mate.z - p.z);
@@ -465,22 +475,22 @@ window.AITactics = {
 
             if (dist > 20 || (Math.abs(p.z) > 15 && p.x < 10)) {
               const g = (window.PHYSICS_CONST && window.PHYSICS_CONST.GRAVITY) ? window.PHYSICS_CONST.GRAVITY : 13.2;
-              const loftY = 4.4 + Math.random() * 2.4;
-              const flightTime = Math.max(0.55, (2 * loftY) / g);
+              const loftY = 4.4 + Math.random() * 2.2;
+              const flightTime = Math.max(0.50, (2 * loftY) / g);
               const tx = mate.x + mate.vx * Math.min(0.45, flightTime * 0.4) + jitterX;
               const tz = mate.z + mate.vz * Math.min(0.45, flightTime * 0.4) + jitterZ;
-              const spd = this.clamp((Math.hypot(tx - p.x, tz - p.z) / flightTime) * 0.92, 16, 35);
+              const spd = this.clamp((Math.hypot(tx - p.x, tz - p.z) / flightTime) * 0.94, 16, 38);
               window.PhysicsEngine.kickBall(ball, p, tx, tz, { speed: spd, loftY });
               if (window.SoundFX) window.SoundFX.playKick(0.85);
             } else {
-              window.PhysicsEngine.kickBall(ball, p, mate.x + mate.vx * 0.32 + jitterX, mate.z + mate.vz * 0.32 + jitterZ, { speed: 34, loftY: 0.3 });
+              window.PhysicsEngine.kickBall(ball, p, mate.x + mate.vx * 0.32 + jitterX, mate.z + mate.vz * 0.32 + jitterZ, { speed: 34 * Math.min(1.18, boost), loftY: 0.3 });
               if (window.SoundFX) window.SoundFX.playKick(0.72);
             }
             continue;
           }
         }
 
-        // 3. ドリブルでゴール方向へ運ぶ（★dribbleSpeedを使用）
+        // 3. ドリブルでゴール方向へ運ぶ
         const closestDef = this.getClosestPlayer(homePlayers.filter(h => h.role !== 'gk'), p.x, p.z);
         let dx = -P.HALF_W - p.x;
         let dz = (0 - p.z) * 0.32;
@@ -512,18 +522,18 @@ window.AITactics = {
           const cd = Math.max(0.1, Math.hypot(coverX, coverZ));
           this.steerPlayer(p, (coverX / cd) * maxSpd * 0.92, (coverZ / cd) * maxSpd * 0.92, dt, ball);
         } else {
-          this.steerPlayer(p, (dx / d) * maxSpd * 1.22, (dz / d) * maxSpd * 1.22, dt, ball);
+          this.steerPlayer(p, (dx / d) * maxSpd * 1.20, (dz / d) * maxSpd * 1.20, dt, ball);
         }
 
-        // ★奪取判定にホーム保持者のdribbleShield（取られにくさ）を反映！
+        // ★マッチアップ＆プレス奪取範囲を全体的に約30%弱体化（1.62/1.26 -> 1.15/0.88）
         const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
         const ownerShield = (ball.owner && ball.owner.phys && ball.owner.phys.dribbleShield)
           ? ball.owner.phys.dribbleShield
           : 1.0;
         const canSteal = !(p.stealCooldown > 0) && ball.owner && ball.owner.team === 'home' && !(ball.owner.slideTimer > 0);
-        const stealRange = ((p.isMatchUp ? 1.62 : 1.26) * (0.9 + Math.max(0, defScale - 1.0) * 0.6)) / Math.max(0.75, ownerShield);
+        const stealRange = ((p.isMatchUp ? 1.15 : 0.88) * (0.9 + Math.max(0, defScale - 1.0) * 0.45)) / Math.max(0.75, ownerShield);
         if (canSteal && d < stealRange) {
-          ball.owner.stealCooldown = 1.0;
+          ball.owner.stealCooldown = 1.1;
           ball.owner = p;
           ball.vx = 0;
           ball.vy = 0;
