@@ -1,5 +1,5 @@
 // =========================================================
-// engine/renderer3d.js（ヘディング大幅強化演出・パス先ターゲットリング・1.2倍コート・高品質選手モデル・完全版）
+// engine/renderer3d.js（大型アプデ完全版：身長差強調・ヘディングジャンプ高度連動・パス先ターゲットリング）
 // =========================================================
 
 window.Renderer3D = {
@@ -9,7 +9,7 @@ window.Renderer3D = {
   ballMesh: null,
   cursorMesh: null,
   passTargetMesh: null,
-  headerEffects: [], // ★ヘディング衝撃波エフェクト管理
+  headerEffects: [],
   playerMeshes: new Map(),
 
   init(containerId = 'game-canvas-wrap') {
@@ -220,7 +220,6 @@ window.Renderer3D = {
     this.scene.add(this.passTargetMesh);
   },
 
-  // ★ヘディングの衝撃波リングを発生させる
   spawnHeaderEffect(x, y, z) {
     if (!this.scene) return;
     const geo = new THREE.RingGeometry(0.28, 0.52, 24);
@@ -285,8 +284,13 @@ window.Renderer3D = {
     const group = new THREE.Group();
     const kit = this.getKitColors(player);
 
-    const hScale = player.height ? Math.max(0.88, Math.min(1.16, player.height / 180)) : 1.0;
-    const wScale = player.weight ? Math.max(0.88, Math.min(1.18, player.weight / 75)) : 1.0;
+    // 180cm基準で身長差をハッキリ強調（168cm≒0.87倍 / 202cm≒1.24倍）
+    const hScale = player.height
+      ? Math.max(0.85, Math.min(1.26, 1.0 + ((player.height - 180) / 180) * 1.95))
+      : 1.0;
+    const wScale = player.weight
+      ? Math.max(0.88, Math.min(1.20, player.weight / 75))
+      : 1.0;
 
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.65 });
     const hairMat = new THREE.MeshStandardMaterial({ color: 0x1f1916, roughness: 0.85 });
@@ -390,10 +394,11 @@ window.Renderer3D = {
       return;
     }
 
-    // ★ヘディング時は大きくジャンプしてダイビングヘッド＆腕を大きく振る派手なモーション！
+    // ヘディング時は身長・aerialReachに合わせてジャンプの高さを変える
     if (p.headerTimer > 0) {
       const progress = Math.min(1, p.headerTimer / 0.45);
-      const jumpH = Math.sin(progress * Math.PI) * 1.35;
+      const reach = (p.phys && typeof p.phys.aerialReach === 'number') ? p.phys.aerialReach : 0;
+      const jumpH = Math.sin(progress * Math.PI) * (1.35 + Math.max(0, reach * 0.45));
       mesh.position.y = Math.max(0.15, jumpH);
       mesh.rotation.x = 0.65 * Math.sin(progress * Math.PI);
       leftArm.rotation.x = -1.2;
