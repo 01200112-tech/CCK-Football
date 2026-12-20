@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（大型アプデv12完全版：ブリッツカーブ特殊スキル化・シュート浮き調整・パスカット強化・スライディングdefenseScale連動）
+// main.js（大型アプデv13完全版：守備時ヘディング修正・文字バナー削除・フライパス改善・GKパス解禁・速度差修正）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -257,10 +257,13 @@ const GameApp = {
         btnShoot.classList.add('pressed');
         if (this.state !== 'playing' || !this.activePlayer) return;
 
-        if (this.canDoHeader(this.activePlayer)) {
-          this.doHeaderShoot(this.activePlayer);
-        } else if (this.isHomeAttacking()) {
-          this.startCharge('shoot', 1.70, e.clientY, e.pointerId);
+        // ★攻撃中のみヘディング判定。守備中は必ずスライディング！
+        if (this.isHomeAttacking()) {
+          if (this.canDoHeader(this.activePlayer)) {
+            this.doHeaderShoot(this.activePlayer);
+          } else {
+            this.startCharge('shoot', 1.70, e.clientY, e.pointerId);
+          }
         } else {
           this.doPlayerSlide(this.activePlayer);
         }
@@ -275,7 +278,7 @@ const GameApp = {
           const type = isCurve ? 'curve' : 'shoot';
           if (this.ball.owner === this.activePlayer) {
             this.doPlayerShoot(this.activePlayer, isCurve, power);
-          } else if (this.canDoHeader(this.activePlayer)) {
+          } else if (this.isHomeAttacking() && this.canDoHeader(this.activePlayer)) {
             this.doHeaderShoot(this.activePlayer);
           } else {
             this.pendingAction = { type, power, timer: 1.5 };
@@ -355,9 +358,12 @@ const GameApp = {
       return;
     }
     if (code === 'KeyZ' || code === 'Enter') {
-      if (this.canDoHeader(p)) this.doHeaderShoot(p);
-      else if (attacking) this.startCharge('shoot', 1.70);
-      else this.doPlayerSlide(p);
+      if (attacking) {
+        if (this.canDoHeader(p)) this.doHeaderShoot(p);
+        else this.startCharge('shoot', 1.70);
+      } else {
+        this.doPlayerSlide(p);
+      }
     }
     if (code === 'KeyV') {
       if (attacking) this.startCharge('curve', 1.70);
@@ -393,7 +399,7 @@ const GameApp = {
       const pw = this.chargeState.power;
       this.resetCharge();
       if (this.ball.owner === p) this.doPlayerShoot(p, false, pw);
-      else if (this.canDoHeader(p)) this.doHeaderShoot(p);
+      else if (this.isHomeAttacking() && this.canDoHeader(p)) this.doHeaderShoot(p);
       else this.pendingAction = { type: 'shoot', power: pw, timer: 1.5 };
     }
     if (code === 'KeyV' && this.chargeState.active && this.chargeState.type === 'curve') {
@@ -443,10 +449,10 @@ const GameApp = {
       loftY: -1.8,
       topSpin: 1.4
     });
-    window.MatchHUD.showBanner('HEADER!!', 1.1, '#facc15');
     if (window.SoundFX) window.SoundFX.playKick(1.0);
   },
 
+  // ★キーパー（gk）にもパスを出せるように制限を削除！
   findBestPassTarget(p) {
     if (!p) return null;
     const inp = this.getInputDir();
@@ -457,7 +463,7 @@ const GameApp = {
     let bestScore = -999;
     for (let i = 0; i < this.homePlayers.length; i++) {
       const m = this.homePlayers[i];
-      if (m === p || (m.role === 'gk' && p.role !== 'gk')) continue;
+      if (m === p) continue;
       const dx = m.x - p.x;
       const dz = m.z - p.z;
       const dist = Math.hypot(dx, dz);
@@ -555,7 +561,7 @@ const GameApp = {
         rawPhys = window.PLAYER_UTILS.computePhysics(data);
       } else {
         rawPhys = {
-          maxSpeed: isHome ? 9.6 : 9.8,
+          maxSpeed: 9.6, // ★味方・相手の初期スピードを統一
           accelRate: 13.5,
           kickSpeed: 38.0,
           passPower: 1.0,
@@ -582,7 +588,7 @@ const GameApp = {
         role,
         pos: role.toUpperCase(),
         team,
-        skills: Array.isArray(data.skills) ? data.skills : [], // ★特殊スキル用（例: ['blitz_curve']）
+        skills: Array.isArray(data.skills) ? data.skills : [],
         height: data.height || 180,
         weight: data.weight || 75,
         phys,
@@ -741,6 +747,7 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
+  // ★フライパスの高さ・スピードを上げて、相手の頭上を越えて通りやすく調整
   doPlayerPass(p, isThrough, isFly = false, power = 0.5) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
@@ -755,13 +762,13 @@ const GameApp = {
       const rawDist = Math.hypot(bestMate.x - p.x, bestMate.z - p.z);
       if (isFly) {
         const g = (window.PHYSICS_CONST && window.PHYSICS_CONST.GRAVITY) ? window.PHYSICS_CONST.GRAVITY : 13.2;
-        loftY = 4.5 + pw * 7.2;
-        const flightTime = Math.max(0.68, (2 * loftY) / g);
+        loftY = 6.2 + pw * 7.8;
+        const flightTime = Math.max(0.75, (2 * loftY) / g);
         const leadScale = Math.min(0.45, flightTime * 0.35);
         targetX = bestMate.x + bestMate.vx * leadScale;
         targetZ = bestMate.z + bestMate.vz * leadScale;
         const exactDist = Math.hypot(targetX - p.x, targetZ - p.z);
-        passSpeed = Math.max(13, Math.min(34, (exactDist / flightTime) * 0.92 * passMul));
+        passSpeed = Math.max(15, Math.min(36, (exactDist / flightTime) * 0.96 * passMul));
         bestMate.receiveTimer = 2.0;
       } else {
         passSpeed = (24 + rawDist * 0.30 + pw * 16) * passMul;
@@ -779,16 +786,15 @@ const GameApp = {
       }
       this.passTargetPlayer = bestMate;
     } else {
-      passSpeed = (isFly ? (16 + pw * 16) : (24 + pw * 20)) * passMul;
+      passSpeed = (isFly ? (18 + pw * 16) : (24 + pw * 20)) * passMul;
       targetX = p.x + dirX * (16 + pw * 16);
       targetZ = p.z + dirZ * (16 + pw * 16);
-      loftY = isFly ? (4.5 + pw * 7.2) : 0.25;
+      loftY = isFly ? (6.2 + pw * 7.8) : 0.25;
       this.passTargetPlayer = null;
     }
 
     this.ball.lastKicker = p;
     window.PhysicsEngine.kickBall(this.ball, p, targetX, targetZ, { speed: passSpeed, loftY });
-    if (isFly) window.MatchHUD.showBanner('FLY PASS!', 0.65, '#4ade80');
     if (window.SoundFX) window.SoundFX.playKick(isFly ? 0.85 : (isThrough ? 0.78 : 0.62));
 
     if (bestMate) {
@@ -797,8 +803,6 @@ const GameApp = {
     }
   },
 
-  // ★通常選手は通常のカーブ＆全体的に少し浮き気味のシュート。
-  // skills: ['blitz_curve'] を持つ選手だけブリッツカーブ（強烈な横＋縦回転ドロップ）発動！
   doPlayerShoot(p, isCurve = false, power = 0.6) {
     const P = window.PITCH_CONST;
     const inp = this.getInputDir();
@@ -819,7 +823,6 @@ const GameApp = {
 
     if (isCurve) {
       if (hasBlitzCurve) {
-        // ★特殊スキル「ブリッツカーブ」持ちの選手だけ発動！
         isBlitz = true;
         if (p.z >= 0) {
           targetZ = halfGW * 0.48;
@@ -830,7 +833,6 @@ const GameApp = {
         }
         topSpin = 2.4 + pw * 1.4;
       } else {
-        // 通常選手のカーブシュート
         if (p.z >= 0) {
           targetZ = halfGW * 0.52;
           curve = -(0.65 + pw * 0.45);
@@ -849,7 +851,6 @@ const GameApp = {
       ? baseKick * (1.08 + pw * 0.55)
       : (isCurve ? baseKick * (1.02 + pw * 0.50) : baseKick * (1.12 + pw * 0.78));
 
-    // ★全体的にシュートを浮かせる（ブリッツ時はさらに高めに打ち出して急降下）
     const loftY = isBlitz
       ? (4.8 + pw * 3.8)
       : (isCurve ? (2.6 + pw * 2.4) : (2.2 + pw * 3.2));
@@ -861,11 +862,6 @@ const GameApp = {
       curve,
       topSpin
     });
-    if (isBlitz) {
-      window.MatchHUD.showBanner('BLITZ CURVE!!', 0.85, '#facc15');
-    } else if (isCurve) {
-      window.MatchHUD.showBanner('CURVE SHOT!', 0.65, '#38bdf8');
-    }
     if (window.SoundFX) window.SoundFX.playKick(0.85 + pw * 0.25);
   },
 
@@ -938,7 +934,7 @@ const GameApp = {
     else if (act.type === 'curve') this.doPlayerShoot(p, true, act.power);
   },
 
-  // ★相手のパスコースにいれば確実にインターセプト（パスカット）できるように強化！
+  // ★インターセプト範囲を引き締めてフライパスが通りやすく調整
   checkLooseBallPickup() {
     if (this.ball.owner || this.ball.kickIgnoreTimer > 0 || this.ball.inGoalNet) return;
 
@@ -961,22 +957,18 @@ const GameApp = {
         continue;
       }
 
-      if (this.ball.y > 2.35) continue;
+      if (this.ball.y > 1.85) continue;
       const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
 
-      const interceptBonus = isOpponentPass(p) ? (p.isMatchUp ? 1.15 : 0.72) : 0;
-      const baseRange = (p.isMatchUp ? 2.6 : 2.25) * (0.85 + defScale * 0.18) + interceptBonus;
+      // 低い弾道の相手パスだけ、少しだけインターセプト補正（浮いたフライパスは頭上を通す）
+      const interceptBonus = (isOpponentPass(p) && this.ball.y < 1.15) ? (p.isMatchUp ? 0.45 : 0.20) : 0;
+      const baseRange = (p.isMatchUp ? 2.1 : 1.8) * (0.85 + defScale * 0.15) + interceptBonus;
       const pickupRange = isHardShot ? baseRange * 0.42 : baseRange;
       const d = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
       if (d < pickupRange && d < bestD) { bestD = d; closest = p; }
     }
 
     if (closest) {
-      if (closest.role === 'gk' && isHardShot) {
-        window.MatchHUD.showBanner('NICE SAVE!!', 0.9, '#38bdf8');
-      } else if (isOpponentPass(closest) && closest.team === 'home') {
-        window.MatchHUD.showBanner('INTERCEPT!', 0.65, '#4ade80');
-      }
       this.ball.owner = closest;
       this.ball.lastKicker = closest;
       this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
@@ -1046,7 +1038,7 @@ const GameApp = {
 
       if (this.pendingAction) {
         this.pendingAction.timer -= dt;
-        if (this.activePlayer && (this.pendingAction.type === 'shoot' || this.pendingAction.type === 'curve') && this.canDoHeader(this.activePlayer)) {
+        if (this.isHomeAttacking() && this.activePlayer && (this.pendingAction.type === 'shoot' || this.pendingAction.type === 'curve') && this.canDoHeader(this.activePlayer)) {
           this.doHeaderShoot(this.activePlayer);
         } else if (this.pendingAction.timer <= 0) {
           this.pendingAction = null;
