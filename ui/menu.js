@@ -1,5 +1,5 @@
 // =========================================================
-// ui/menu.js（イベントコイン制限なし表記対応版）
+// ui/menu.js（チケット制ガチャ・8勝ダブルアップロードマップ・30分300コイン対応完全版）
 // =========================================================
 
 window.GameMenu = {
@@ -99,8 +99,11 @@ window.GameMenu = {
   },
 
   topBarHtml(title, backBtn = false) {
-    const coins = window.GameData.save.coins;
-    const div = window.GameData.save.division;
+    const s = window.GameData.save;
+    const coins = s.coins;
+    const t1 = s.gachaTickets || 0;
+    const t10 = s.ticket10s || 0;
+    const div = s.division;
     return `
       <div style="
         flex-shrink:0; height:52px; padding:0 16px;
@@ -109,11 +112,13 @@ window.GameMenu = {
       ">
         <div style="display:flex; align-items:center; gap:10px;">
           ${backBtn ? `<button id="nav-back-home" style="padding:6px 14px; border-radius:8px; border:1px solid #475569; background:#1e293b; color:#fff; font-weight:800; cursor:pointer;">← 戻る</button>` : ''}
-          <span style="font-size:19px; font-weight:900; letter-spacing:0.06em; color:#38bdf8;">${title}</span>
+          <span style="font-size:18px; font-weight:900; letter-spacing:0.06em; color:#38bdf8;">${title}</span>
         </div>
-        <div style="display:flex; gap:10px; font-size:13px; font-weight:800;">
-          <span style="background:rgba(30,41,59,0.95); border:1px solid #475569; padding:5px 12px; border-radius:999px;">DIV ${div}</span>
-          <span style="background:rgba(202,138,4,0.25); border:1px solid #facc15; color:#fde047; padding:5px 12px; border-radius:999px;">🪙 ${coins}</span>
+        <div style="display:flex; gap:8px; font-size:12px; font-weight:800;">
+          <span style="background:rgba(30,41,59,0.95); border:1px solid #475569; padding:4px 10px; border-radius:999px;">DIV ${div}</span>
+          <span style="background:rgba(14,165,233,0.22); border:1px solid #38bdf8; color:#bae6fd; padding:4px 10px; border-radius:999px;">🎫 ${t1}</span>
+          <span style="background:rgba(168,85,247,0.25); border:1px solid #c084fc; color:#f3e8ff; padding:4px 10px; border-radius:999px;">💎 ${t10}</span>
+          <span style="background:rgba(202,138,4,0.25); border:1px solid #facc15; color:#fde047; padding:4px 10px; border-radius:999px;">🪙 ${coins}</span>
         </div>
       </div>
     `;
@@ -172,7 +177,7 @@ window.GameMenu = {
     document.getElementById('home-btn-mission').addEventListener('click', () => this.renderMission());
   },
 
-  // ミッション画面
+  // ミッション画面（30マスボード）
   renderMission() {
     const s = window.GameData.save;
     const pts = Math.min(30, s.missionPoints || 0);
@@ -272,6 +277,89 @@ window.GameMenu = {
     }
   },
 
+  // ★ダブル・アップ・ロードマップ（8勝制）画面
+  renderRoadmap() {
+    const s = window.GameData.save;
+    const streak = s.roadmapStreak || 0;
+    const nextStage = Math.min(8, streak + 1);
+    const currentReward = streak > 0 ? window.GameData.getRoadmapReward(streak) : null;
+    const rewards = window.ROADMAP_REWARDS || [];
+
+    this.root.innerHTML = `
+      ${this.topBarHtml('ダブル・アップ・ロードマップ（8勝制）', true)}
+      <div style="flex:1; display:flex; flex-direction:column; padding:14px; gap:12px; overflow-y:auto;">
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-radius:14px; background:rgba(15,23,42,0.9); border:2px solid #f59e0b;">
+          <div>
+            <div style="font-size:16px; font-weight:900; color:#fde047;">連勝するほど報酬が豪華に！負けると0勝にリセット</div>
+            <div style="font-size:12px; color:#cbd5e1; margin-top:2px;">5勝目から<b>最強AI</b>、7〜8勝目は<b>異次元〜神域AI</b>が待ち受ける！</div>
+          </div>
+          <div style="font-size:24px; font-weight:900; color:#38bdf8;">${streak} 連勝中</div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:10px;">
+          ${rewards.map(r => {
+            const cleared = r.stage <= streak;
+            const isNext = r.stage === nextStage && streak < 8;
+            const border = cleared ? '#4ade80' : (isNext ? '#facc15' : (r.stage >= 7 ? '#ef4444' : '#475569'));
+            const bg = cleared ? 'rgba(21,128,61,0.35)' : (isNext ? 'rgba(113,63,18,0.45)' : 'rgba(15,23,42,0.85)');
+            return `
+              <div style="border:2px solid ${border}; background:${bg}; border-radius:12px; padding:10px; text-align:center;">
+                <div style="font-size:11px; font-weight:900; color:${cleared ? '#4ade80' : (isNext ? '#fde047' : '#94a3b8')};">
+                  STAGE ${r.stage} ${cleared ? '✓' : (isNext ? '◀ 次戦' : '')}
+                </div>
+                <div style="font-size:13px; font-weight:900; color:#fff; margin-top:6px;">${r.label}</div>
+                <div style="font-size:11px; font-weight:800; color:${r.stage >= 7 ? '#f87171' : (r.stage >= 5 ? '#fb923c' : '#38bdf8')}; margin-top:4px;">${r.aiTier}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div style="display:flex; gap:12px; margin-top:auto; flex-wrap:wrap;">
+          <button id="btn-roadmap-cashout" ${streak <= 0 ? 'disabled' : ''} style="
+            flex:1; min-width:200px; padding:16px; border-radius:12px; border:2px solid ${streak > 0 ? '#4ade80' : '#475569'};
+            background:${streak > 0 ? 'rgba(21,128,61,0.88)' : '#334155'};
+            color:#fff; font-size:16px; font-weight:900; cursor:${streak > 0 ? 'pointer' : 'not-allowed'};
+          ">
+            ${currentReward ? `報酬受取＆撤退<br><span style="font-size:12px; color:#bbf7d0;">(${currentReward.label})</span>` : '1勝以上で受取可能'}
+          </button>
+
+          <button id="btn-roadmap-next" ${streak >= 8 ? 'disabled' : ''} style="
+            flex:1.4; min-width:220px; padding:16px; border-radius:12px; border:none;
+            background:${streak >= 8 ? '#334155' : 'linear-gradient(90deg,#f59e0b,#ef4444)'};
+            color:#fff; font-size:18px; font-weight:900; cursor:${streak >= 8 ? 'not-allowed' : 'pointer'};
+            box-shadow:${streak >= 8 ? 'none' : '0 0 20px rgba(245,158,11,0.45)'};
+          ">
+            ${streak >= 8 ? '全ステージ制覇！報酬を受け取ろう' : `⚔ STAGE ${nextStage} に挑戦！`}
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('nav-back-home').addEventListener('click', () => this.renderMatchSelect());
+
+    const cashBtn = document.getElementById('btn-roadmap-cashout');
+    if (cashBtn && streak > 0) {
+      cashBtn.addEventListener('click', () => {
+        const res = window.GameData.cashoutRoadmap();
+        if (res.error) { alert(res.error); return; }
+        alert(`報酬を受け取りました！\n${res.reward.label}`);
+        this.renderRoadmap();
+      });
+    }
+
+    const nextBtn = document.getElementById('btn-roadmap-next');
+    if (nextBtn && streak < 8) {
+      nextBtn.addEventListener('click', () => {
+        if (window.SoundFX) window.SoundFX.unlock();
+        window.GameData.save.matchMode = 'roadmap';
+        window.GameData.save.roadmapActiveStage = nextStage;
+        window.GameData.persist();
+        this.hide();
+        this.onStartMatch();
+      });
+    }
+  },
+
   gachaCardHtml(id, title, remain, sub, price, color) {
     return `
       <div id="open-${id}" style="
@@ -293,6 +381,8 @@ window.GameMenu = {
     const s = window.GameData.save;
     const box = s[boxType];
     const freeReady = window.GameData.canFreeSingle();
+    const t1 = s.gachaTickets || 0;
+    const t10 = s.ticket10s || 0;
     const cost10 = (boxType === 'box250' && box.first10Discount) ? 500 : 900;
     const label = boxType === 'box250' ? '250BOX (BIGTIME & EPIC)' : (boxType === 'box150' ? '150BOX (CROSS EPIC)' : '30BOX (CROSS HIGHLIGHT)');
 
@@ -301,8 +391,8 @@ window.GameMenu = {
 
     this.root.innerHTML = `
       ${this.topBarHtml(label, true)}
-      <div style="flex:1; display:flex; flex-direction:column; padding:16px; gap:14px; overflow-y:auto;">
-        <div style="text-align:center; padding:16px; border-radius:14px; background:rgba(15,23,42,0.85); border:1px solid #334155;">
+      <div style="flex:1; display:flex; flex-direction:column; padding:16px; gap:12px; overflow-y:auto;">
+        <div style="text-align:center; padding:14px; border-radius:14px; background:rgba(15,23,42,0.85); border:1px solid #334155;">
           <div style="font-size:32px; font-weight:900; color:#facc15;">残り ${box.remaining} 体</div>
           <div style="font-size:14px; color:#cbd5e1; margin-top:4px;">アタリ枠 残り <b style="color:#38bdf8;">${box.hitsRemaining}</b> 体</div>
         </div>
@@ -320,12 +410,18 @@ window.GameMenu = {
           </div>
         ` : ''}
 
-        <div style="display:flex; gap:12px; flex-wrap:wrap;">
-          <button id="pull-free" ${freeReady ? '' : 'disabled'} style="flex:1; min-width:140px; padding:15px; border-radius:12px; border:none; background:${freeReady ? '#22c55e' : '#334155'}; color:#fff; font-size:16px; font-weight:900; cursor:${freeReady ? 'pointer' : 'not-allowed'};">
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px;">
+          <button id="pull-free" ${freeReady ? '' : 'disabled'} style="padding:13px; border-radius:12px; border:none; background:${freeReady ? '#22c55e' : '#334155'}; color:#fff; font-size:14px; font-weight:900; cursor:${freeReady ? 'pointer' : 'not-allowed'};">
             ${freeReady ? '無料単発!' : `次回 ${window.GameData.freeSingleRemainText()}`}
           </button>
-          <button id="pull-1" style="flex:1; min-width:140px; padding:15px; border-radius:12px; border:none; background:#0ea5e9; color:#fff; font-size:16px; font-weight:900; cursor:pointer;">単発 (100)</button>
-          <button id="pull-10" style="flex:1.5; min-width:180px; padding:15px; border-radius:12px; border:none; background:linear-gradient(90deg,#f59e0b,#ef4444); color:#fff; font-size:16px; font-weight:900; cursor:pointer;">10連 (${cost10})</button>
+          <button id="pull-t1" ${t1 > 0 ? '' : 'disabled'} style="padding:13px; border-radius:12px; border:none; background:${t1 > 0 ? '#0284c7' : '#334155'}; color:#fff; font-size:14px; font-weight:900; cursor:${t1 > 0 ? 'pointer' : 'not-allowed'};">
+            🎫 単発チケ (${t1})
+          </button>
+          <button id="pull-t10" ${t10 > 0 ? '' : 'disabled'} style="padding:13px; border-radius:12px; border:none; background:${t10 > 0 ? '#9333ea' : '#334155'}; color:#fff; font-size:14px; font-weight:900; cursor:${t10 > 0 ? 'pointer' : 'not-allowed'};">
+            💎 10連チケ (${t10})
+          </button>
+          <button id="pull-1" style="padding:13px; border-radius:12px; border:none; background:#0ea5e9; color:#fff; font-size:14px; font-weight:900; cursor:pointer;">単発 (100)</button>
+          <button id="pull-10" style="padding:13px; border-radius:12px; border:none; background:linear-gradient(90deg,#f59e0b,#ef4444); color:#fff; font-size:14px; font-weight:900; cursor:pointer;">10連 (${cost10})</button>
         </div>
         <div id="gacha-result-area"></div>
       </div>
@@ -333,8 +429,8 @@ window.GameMenu = {
 
     document.getElementById('nav-back-home').addEventListener('click', () => this.renderHome());
 
-    const doPull = (count, isFree) => {
-      const res = window.GameData.pullGacha(boxType, count, isFree);
+    const doPull = (count, isFree, useTicket = false) => {
+      const res = window.GameData.pullGacha(boxType, count, isFree, useTicket);
       if (res.error) { alert(res.error); return; }
       const hasHit = res.results.some(r => r.isHit);
       if (hasHit) {
@@ -361,52 +457,70 @@ window.GameMenu = {
       `;
     };
 
-    document.getElementById('pull-free').addEventListener('click', () => { if (freeReady) doPull(1, true); });
-    document.getElementById('pull-1').addEventListener('click', () => doPull(1, false));
-    document.getElementById('pull-10').addEventListener('click', () => doPull(10, false));
+    document.getElementById('pull-free').addEventListener('click', () => { if (freeReady) doPull(1, true, false); });
+    document.getElementById('pull-t1').addEventListener('click', () => { if (t1 > 0) doPull(1, false, true); });
+    document.getElementById('pull-t10').addEventListener('click', () => { if (t10 > 0) doPull(10, false, true); });
+    document.getElementById('pull-1').addEventListener('click', () => doPull(1, false, false));
+    document.getElementById('pull-10').addEventListener('click', () => doPull(10, false, false));
   },
 
-  renderMatchSelect(focusEvent = false) {
+  renderMatchSelect() {
     const s = window.GameData.save;
     const cfg = window.MATCH_CONFIG || { homeFormation: '4-3-3' };
+    const coinReady = window.GameData.canClaimEventCoin();
+    const coinText = window.GameData.eventCoinRemainText();
 
     this.root.innerHTML = `
-      ${this.topBarHtml(focusEvent ? 'イベント戦' : 'しあい選択', true)}
-      <div style="flex:1; display:grid; grid-template-columns:repeat(3, 1fr); gap:14px; padding:16px;">
-        <div style="border:2px solid #38bdf8; border-radius:16px; padding:20px; background:rgba(15,23,42,0.88); display:flex; flex-direction:column; justify-content:space-between;">
+      ${this.topBarHtml('しあい選択', true)}
+      <div style="flex:1; display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; padding:14px;">
+        <div style="border:2px solid #38bdf8; border-radius:16px; padding:16px; background:rgba(15,23,42,0.88); display:flex; flex-direction:column; justify-content:space-between;">
           <div>
-            <div style="font-size:26px; font-weight:900;">div戦</div>
-            <div style="font-size:14px; color:#cbd5e1; margin-top:10px; line-height:1.6;">現在 <b>DIV ${s.division}</b><br>divに応じて相手の強さが変わるよ！</div>
+            <div style="font-size:22px; font-weight:900;">div戦</div>
+            <div style="font-size:13px; color:#cbd5e1; margin-top:8px; line-height:1.5;">現在 <b>DIV ${s.division}</b><br>divに応じて相手が強くなる！</div>
           </div>
-          <button id="start-div" style="padding:14px; border:none; border-radius:10px; background:#0ea5e9; color:#fff; font-size:17px; font-weight:900; cursor:pointer;">DIV挑戦</button>
+          <button id="start-div" style="padding:12px; border:none; border-radius:10px; background:#0ea5e9; color:#fff; font-size:15px; font-weight:900; cursor:pointer;">DIV挑戦</button>
         </div>
 
-        <div style="border:2px solid #facc15; border-radius:16px; padding:20px; background:rgba(113,63,18,0.38); display:flex; flex-direction:column; justify-content:space-between;">
+        <div style="border:2px solid #f59e0b; border-radius:16px; padding:16px; background:rgba(120,53,15,0.38); display:flex; flex-direction:column; justify-content:space-between;">
           <div>
-            <div style="font-size:26px; font-weight:900; color:#fde047;">イベント戦</div>
-            <div style="font-size:14px; color:#fef08a; margin-top:10px; line-height:1.6;">
-              勝利で<b>コイン50</b>GET!<br>
-              <b>いつでもOK!</b>
+            <div style="font-size:20px; font-weight:900; color:#fde047;">ロードマップ</div>
+            <div style="font-size:12px; color:#fef08a; margin-top:8px; line-height:1.5;">
+              8連勝で<b>10連チケ</b>!<br>
+              現在 <b>${s.roadmapStreak || 0} 連勝中</b><br>
+              負けると0勝に戻る度胸試し！
             </div>
           </div>
-          <button id="start-event" style="padding:14px; border:none; border-radius:10px; background:#f59e0b; color:#0f172a; font-size:17px; font-weight:900; cursor:pointer;">イベント開始</button>
+          <button id="open-roadmap" style="padding:12px; border:none; border-radius:10px; background:linear-gradient(90deg,#f59e0b,#ef4444); color:#fff; font-size:15px; font-weight:900; cursor:pointer;">挑戦する</button>
         </div>
 
-        <div style="border:2px solid #94a3b8; border-radius:16px; padding:20px; background:rgba(15,23,42,0.88); display:flex; flex-direction:column; justify-content:space-between;">
+        <div style="border:2px solid #facc15; border-radius:16px; padding:16px; background:rgba(113,63,18,0.32); display:flex; flex-direction:column; justify-content:space-between;">
           <div>
-            <div style="font-size:26px; font-weight:900;">フリー戦</div>
-            <div style="font-size:14px; color:#cbd5e1; margin-top:10px; line-height:1.6;">好きなルールで自由に試合できるよ</div>
-            <select id="menu-formation" style="margin-top:12px; width:100%; background:#0f172a; color:#fff; border:1px solid #475569; border-radius:8px; padding:8px; font-weight:700;">
+            <div style="font-size:20px; font-weight:900; color:#fde047;">コインイベント</div>
+            <div style="font-size:12px; color:#fef08a; margin-top:8px; line-height:1.5;">
+              勝利で<b>コイン300</b>GET!<br>
+              30分に1回受取可能<br>
+              <b style="color:${coinReady ? '#4ade80' : '#f87171'};">${coinText}</b>
+            </div>
+          </div>
+          <button id="start-event" style="padding:12px; border:none; border-radius:10px; background:#facc15; color:#0f172a; font-size:15px; font-weight:900; cursor:pointer;">イベント開始</button>
+        </div>
+
+        <div style="border:2px solid #94a3b8; border-radius:16px; padding:16px; background:rgba(15,23,42,0.88); display:flex; flex-direction:column; justify-content:space-between;">
+          <div>
+            <div style="font-size:22px; font-weight:900;">フリー戦</div>
+            <div style="font-size:12px; color:#cbd5e1; margin-top:8px; line-height:1.5;">自由に試合できるよ</div>
+            <select id="menu-formation" style="margin-top:10px; width:100%; background:#0f172a; color:#fff; border:1px solid #475569; border-radius:8px; padding:6px; font-weight:700;">
               <option value="4-3-3" ${cfg.homeFormation === '4-3-3' ? 'selected' : ''}>4-3-3</option>
               <option value="4-2-1-3" ${cfg.homeFormation === '4-2-1-3' ? 'selected' : ''}>4-2-1-3</option>
             </select>
           </div>
-          <button id="start-free" style="padding:14px; border:none; border-radius:10px; background:#2563eb; color:#fff; font-size:17px; font-weight:900; cursor:pointer;">KICK OFF</button>
+          <button id="start-free" style="padding:12px; border:none; border-radius:10px; background:#2563eb; color:#fff; font-size:15px; font-weight:900; cursor:pointer;">KICK OFF</button>
         </div>
       </div>
     `;
 
     document.getElementById('nav-back-home').addEventListener('click', () => this.renderHome());
+    document.getElementById('open-roadmap').addEventListener('click', () => this.renderRoadmap());
     const launch = (mode) => {
       if (window.SoundFX) window.SoundFX.unlock();
       window.GameData.save.matchMode = mode;
@@ -692,11 +806,21 @@ window.GameMenu = {
 
     let rewardText = `ミッションポイント +1 PT!（${newPts} / 30）`;
     const mode = window.GameData.save.matchMode || 'free';
-    if (isWin && mode === 'event') {
-      if (window.GameData.claimEventCoin(50)) {
-        rewardText = `報酬: 🪙 +50 コイン! / ミッション +1 PT（${newPts}/30）`;
+    if (mode === 'roadmap') {
+      const rm = window.GameData.recordRoadmapResult(isWin);
+      if (isWin) {
+        const rw = window.GameData.getRoadmapReward(rm.streak);
+        rewardText = rm.clearedAll
+          ? `👑 全8勝制覇！ロードマップ画面で報酬（${rw.label}）を受け取ろう！`
+          : `🔥 ${rm.streak}連勝達成！現在報酬: ${rw.label} / ミッション +1 PT`;
       } else {
-        rewardText = `コイン報酬受取失敗 / ミッション +1 PT（${newPts}/30）`;
+        rewardText = `連勝ストップ…0勝にリセットされました / ミッション +1 PT（${newPts}/30）`;
+      }
+    } else if (isWin && mode === 'event') {
+      if (window.GameData.claimEventCoin(300)) {
+        rewardText = `報酬: 🪙 +300 コイン! / ミッション +1 PT（${newPts}/30）`;
+      } else {
+        rewardText = `※30分クールタイム中（次回: ${window.GameData.eventCoinRemainText()}） / ミッション +1 PT`;
       }
     } else if (isWin && mode === 'div' && window.GameData.save.division > 1) {
       window.GameData.save.division--;
@@ -712,7 +836,7 @@ window.GameMenu = {
         <div style="font-size:44px; font-weight:900; letter-spacing:0.12em; margin-bottom:10px;">${scoreHome} - ${scoreAway}</div>
         <div style="font-size:14px; font-weight:900; color:#fde047; margin-bottom:16px;">${rewardText}</div>
         <div style="display:flex; gap:10px;">
-          <button id="res-rematch-btn" style="flex:1; padding:13px 0; border:none; border-radius:10px; background:linear-gradient(90deg,#2563eb,#0ea5e9); color:#fff; font-size:15px; font-weight:800; cursor:pointer;">もう1試合</button>
+          <button id="res-rematch-btn" style="flex:1; padding:13px 0; border:none; border-radius:10px; background:linear-gradient(90deg,#2563eb,#0ea5e9); color:#fff; font-size:15px; font-weight:800; cursor:pointer;">${mode === 'roadmap' ? 'ロードマップへ' : 'もう1試合'}</button>
           <button id="res-home-btn" style="flex:1; padding:13px 0; border:1px solid #475569; border-radius:10px; background:rgba(30,41,59,0.9); color:#e2e8f0; font-size:15px; font-weight:800; cursor:pointer;">ホームへ</button>
         </div>
       </div>
@@ -720,8 +844,12 @@ window.GameMenu = {
     this.root.style.display = 'flex';
 
     document.getElementById('res-rematch-btn').addEventListener('click', () => {
-      this.hide();
-      this.onStartMatch();
+      if (mode === 'roadmap') {
+        this.renderRoadmap();
+      } else {
+        this.hide();
+        this.onStartMatch();
+      }
     });
     document.getElementById('res-home-btn').addEventListener('click', () => {
       this.onReturnHome();
