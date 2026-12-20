@@ -1,5 +1,5 @@
 // =========================================================
-// ui/menu.js（大型アプデ完全版：8能力値・身長・適正外-15表示・デュエット緑色判定・3種BOXピックアップ表示）
+// ui/menu.js（イベントコイン制限なし表記対応版）
 // =========================================================
 
 window.GameMenu = {
@@ -386,7 +386,7 @@ window.GameMenu = {
             <div style="font-size:26px; font-weight:900; color:#fde047;">イベント戦</div>
             <div style="font-size:14px; color:#fef08a; margin-top:10px; line-height:1.6;">
               勝利で<b>コイン50</b>GET!<br>
-              ※15分に1回のみ: <b>${window.GameData.eventCoinRemainText()}</b>
+              <b>いつでもOK!</b>
             </div>
           </div>
           <button id="start-event" style="padding:14px; border:none; border-radius:10px; background:#f59e0b; color:#0f172a; font-size:17px; font-weight:900; cursor:pointer;">イベント開始</button>
@@ -422,7 +422,7 @@ window.GameMenu = {
     document.getElementById('start-free').addEventListener('click', () => launch('free'));
   },
 
-  // 3. イーフト風チーム画面（適正ポジション緑色＆-15表示）
+  // 3. イーフト風チーム画面
   renderTeam() {
     const s = window.GameData.save;
     if (!Array.isArray(s.slotCoords) || s.slotCoords.length !== 11) {
@@ -617,7 +617,6 @@ window.GameMenu = {
         const circle = node.querySelector('.node-circle');
         if (circle) {
           circle.textContent = this.formatRoleLabel(liveRole);
-          // ★長押しドラッグ中、適正ポジションなら緑色、適正外なら赤色で表示！
           const isFit = window.GameData.isPositionMatch ? window.GameData.isPositionMatch(playerObj, liveRole) : true;
           const c = isFit ? '#4ade80' : '#f87171';
           circle.style.borderColor = c;
@@ -697,7 +696,7 @@ window.GameMenu = {
       if (window.GameData.claimEventCoin(50)) {
         rewardText = `報酬: 🪙 +50 コイン! / ミッション +1 PT（${newPts}/30）`;
       } else {
-        rewardText = `コイン報酬クールタイム中（次回 ${window.GameData.eventCoinRemainText()}） / ミッション +1 PT（${newPts}/30）`;
+        rewardText = `コイン報酬受取失敗 / ミッション +1 PT（${newPts}/30）`;
       }
     } else if (isWin && mode === 'div' && window.GameData.save.division > 1) {
       window.GameData.save.division--;
