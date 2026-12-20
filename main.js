@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（大型アプデv13完全版：守備時ヘディング修正・文字バナー削除・フライパス改善・GKパス解禁・速度差修正）
+// main.js（大型アプデ完全版：8能力値・身長・適正ポジション-15・ドリブル/スピード分離・div連動CPU編成）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -257,7 +257,6 @@ const GameApp = {
         btnShoot.classList.add('pressed');
         if (this.state !== 'playing' || !this.activePlayer) return;
 
-        // ★攻撃中のみヘディング判定。守備中は必ずスライディング！
         if (this.isHomeAttacking()) {
           if (this.canDoHeader(this.activePlayer)) {
             this.doHeaderShoot(this.activePlayer);
@@ -410,13 +409,17 @@ const GameApp = {
     }
   },
 
+  // ★身長（aerialReach）をヘディング到達高さ・距離に反映
   canDoHeader(p) {
     if (!p || this.ball.owner || this.ball.inGoalNet) return false;
-    if (this.ball.y < 0.65 || this.ball.y > 3.8) return false;
+    const reach = (p.phys && typeof p.phys.aerialReach === 'number') ? p.phys.aerialReach : 0;
+    const maxH = 3.8 + Math.max(0, reach * 1.15);
+    if (this.ball.y < 0.65 || this.ball.y > maxH) return false;
     const dist = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
-    return dist < 4.8;
+    return dist < (4.8 + Math.max(0, reach * 0.8));
   },
 
+  // ★ヘディング威力（headingPower＋身長）を反映
   doHeaderShoot(p) {
     const P = window.PITCH_CONST;
     const inp = this.getInputDir();
@@ -430,7 +433,7 @@ const GameApp = {
     const dx = this.ball.x - p.x;
     const dz = this.ball.z - p.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > 0.5 && dist < 4.8) {
+    if (dist > 0.5 && dist < 5.4) {
       p.x += (dx / dist) * Math.min(1.4, dist * 0.45);
       p.z += (dz / dist) * Math.min(1.4, dist * 0.45);
     }
@@ -444,15 +447,17 @@ const GameApp = {
       window.Renderer3D.spawnHeaderEffect(p.x, Math.max(2.0, this.ball.y), p.z);
     }
 
+    const headPow = (p.phys && p.phys.headingPower) ? p.phys.headingPower : 1.0;
+    const headSpeed = Math.max(32, Math.min(54, 42 * headPow));
+
     window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
-      speed: 44,
+      speed: headSpeed,
       loftY: -1.8,
       topSpin: 1.4
     });
     if (window.SoundFX) window.SoundFX.playKick(1.0);
   },
 
-  // ★キーパー（gk）にもパスを出せるように制限を削除！
   findBestPassTarget(p) {
     if (!p) return null;
     const inp = this.getInputDir();
@@ -533,9 +538,11 @@ const GameApp = {
       ? window.GameData.save.slotCoords
       : null;
 
-    const awayRoster = (window.PLAYER_UTILS && window.PLAYER_UTILS.getDefaultTeam)
-      ? window.PLAYER_UTILS.getDefaultTeam('away')
-      : [];
+    // ★Division(1〜10)に応じて相手チームを自動編成
+    const currentDiv = (hasGameData && window.GameData.save.division) ? window.GameData.save.division : 10;
+    const awayRoster = (hasGameData && typeof window.GameData.getAwayTeamByDivision === 'function')
+      ? window.GameData.getAwayTeamByDivision(currentDiv)
+      : ((window.PLAYER_UTILS && window.PLAYER_UTILS.getDefaultTeam) ? window.PLAYER_UTILS.getDefaultTeam('away') : []);
 
     const SPEED_SCALE = 0.8;
     const PITCH_SCALE = 1.2;
@@ -543,6 +550,7 @@ const GameApp = {
     const createPlayerObj = (slot, idx, team, roster) => {
       const data = roster[idx] || {};
       const isHome = team === 'home';
+      const role = (isHome && homeSlotRoles[idx]) ? homeSlotRoles[idx] : (slot.role || 'cm');
 
       let baseX, baseZ;
       if (isHome && homeSlotCoords && homeSlotCoords[idx]) {
@@ -555,16 +563,22 @@ const GameApp = {
       }
 
       let rawPhys;
-      if (isHome && hasGameData && data.stats) {
-        rawPhys = window.GameData.computePhysics(data);
+      if (hasGameData && data.stats) {
+        // ★配置ポジション(role)を渡して適正外-15ペナルティを適用！
+        rawPhys = window.GameData.computePhysics(data, role);
       } else if (window.PLAYER_UTILS && data.id) {
         rawPhys = window.PLAYER_UTILS.computePhysics(data);
       } else {
         rawPhys = {
-          maxSpeed: 9.6, // ★味方・相手の初期スピードを統一
+          maxSpeed: 9.6,
+          dribbleSpeed: 9.4,
+          dribbleShield: 1.0,
           accelRate: 13.5,
           kickSpeed: 38.0,
           passPower: 1.0,
+          passAccuracy: 0.92,
+          headingPower: 1.0,
+          aerialReach: 0,
           defenseScale: 1.0,
           staminaScale: 1.0,
           curlPower: 1.25,
@@ -575,12 +589,15 @@ const GameApp = {
       const phys = {
         ...rawPhys,
         maxSpeed: rawPhys.maxSpeed * SPEED_SCALE,
+        dribbleSpeed: (rawPhys.dribbleSpeed || rawPhys.maxSpeed) * SPEED_SCALE,
+        dribbleShield: rawPhys.dribbleShield || 1.0,
         passPower: rawPhys.passPower || 1.0,
+        passAccuracy: rawPhys.passAccuracy || 0.92,
+        headingPower: rawPhys.headingPower || 1.0,
+        aerialReach: rawPhys.aerialReach || 0,
         defenseScale: rawPhys.defenseScale || 1.0,
         staminaScale: rawPhys.staminaScale || 1.0
       };
-
-      const role = (isHome && homeSlotRoles[idx]) ? homeSlotRoles[idx] : (slot.role || 'cm');
 
       return {
         id: data.id || `${team}_${idx}`,
@@ -747,13 +764,14 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
-  // ★フライパスの高さ・スピードを上げて、相手の頭上を越えて通りやすく調整
+  // ★パス精度（passAccuracy）をターゲットのブレに反映
   doPlayerPass(p, isThrough, isFly = false, power = 0.5) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
     const dirZ = inp.moving ? inp.z : p.facingZ;
     const pw = Math.max(0.15, Math.min(1.0, power));
     const passMul = (p.phys && p.phys.passPower) ? p.phys.passPower : 1.0;
+    const passAcc = (p.phys && p.phys.passAccuracy) ? p.phys.passAccuracy : 0.92;
 
     const bestMate = this.findBestPassTarget(p);
     let targetX, targetZ, passSpeed, loftY;
@@ -791,6 +809,13 @@ const GameApp = {
       targetZ = p.z + dirZ * (16 + pw * 16);
       loftY = isFly ? (6.2 + pw * 7.8) : 0.25;
       this.passTargetPlayer = null;
+    }
+
+    // パス精度が低い選手ほど、ターゲット位置が少しだけズレる
+    const spread = Math.max(0, (1.0 - passAcc) * (isFly ? 4.8 : 2.6));
+    if (spread > 0.05) {
+      targetX += (Math.random() - 0.5) * spread * 2;
+      targetZ += (Math.random() - 0.5) * spread * 2;
     }
 
     this.ball.lastKicker = p;
@@ -934,7 +959,6 @@ const GameApp = {
     else if (act.type === 'curve') this.doPlayerShoot(p, true, act.power);
   },
 
-  // ★インターセプト範囲を引き締めてフライパスが通りやすく調整
   checkLooseBallPickup() {
     if (this.ball.owner || this.ball.kickIgnoreTimer > 0 || this.ball.inGoalNet) return;
 
@@ -960,7 +984,6 @@ const GameApp = {
       if (this.ball.y > 1.85) continue;
       const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
 
-      // 低い弾道の相手パスだけ、少しだけインターセプト補正（浮いたフライパスは頭上を通す）
       const interceptBonus = (isOpponentPass(p) && this.ball.y < 1.15) ? (p.isMatchUp ? 0.45 : 0.20) : 0;
       const baseRange = (p.isMatchUp ? 2.1 : 1.8) * (0.85 + defScale * 0.15) + interceptBonus;
       const pickupRange = isHardShot ? baseRange * 0.42 : baseRange;
@@ -1064,10 +1087,13 @@ const GameApp = {
         const hasBall = this.ball.owner === this.activePlayer;
         this.activePlayer.isMatchUp = !this.isHomeAttacking() && !hasBall && this.touchMatchUp;
 
-        const maxSpd = this.activePlayer.phys ? this.activePlayer.phys.maxSpeed : 7.68;
+        // ★ボール保持中は「ドリブル速度」、非保持＆守備時は「スピード」を使用！
+        const moveSpd = hasBall
+          ? ((this.activePlayer.phys && this.activePlayer.phys.dribbleSpeed) ? this.activePlayer.phys.dribbleSpeed : 7.5)
+          : ((this.activePlayer.phys && this.activePlayer.phys.maxSpeed) ? this.activePlayer.phys.maxSpeed : 7.68);
 
-        let targetVx = inp.x * maxSpd * (isDash ? 1.22 : 0.96);
-        let targetVz = inp.z * maxSpd * (isDash ? 1.22 : 0.96);
+        let targetVx = inp.x * moveSpd * (isDash ? 1.22 : 0.96);
+        let targetVz = inp.z * moveSpd * (isDash ? 1.22 : 0.96);
 
         if (this.chargeState.active && hasBall) {
           const decel = this.chargeState.type === 'shoot' || this.chargeState.type === 'curve'
@@ -1086,13 +1112,17 @@ const GameApp = {
           const coverX = this.ball.x - 1.5 - this.activePlayer.x;
           const coverZ = this.ball.z - this.activePlayer.z;
           const cDist = Math.max(0.1, Math.hypot(coverX, coverZ));
-          const assistVx = (coverX / cDist) * maxSpd * 0.45;
-          const assistVz = (coverZ / cDist) * maxSpd * 0.45;
-          targetVx = (inp.x * maxSpd * 0.88 + assistVx) * 0.62;
-          targetVz = (inp.z * maxSpd * 0.88 + assistVz) * 0.62;
+          const assistVx = (coverX / cDist) * moveSpd * 0.45;
+          const assistVz = (coverZ / cDist) * moveSpd * 0.45;
+          targetVx = (inp.x * moveSpd * 0.88 + assistVx) * 0.62;
+          targetVz = (inp.z * moveSpd * 0.88 + assistVz) * 0.62;
 
+          // ★奪取判定に、相手保持者の「ドリブルの取られにくさ（dribbleShield）」を反映！
           const defScale = (this.activePlayer.phys && this.activePlayer.phys.defenseScale) ? this.activePlayer.phys.defenseScale : 1.0;
-          const stealRange = 1.35 + Math.max(0, defScale - 1.0) * 1.1;
+          const ownerShield = (this.ball.owner && this.ball.owner.phys && this.ball.owner.phys.dribbleShield)
+            ? this.ball.owner.phys.dribbleShield
+            : 1.0;
+          const stealRange = (1.35 + Math.max(0, defScale - 1.0) * 1.1) / Math.max(0.75, ownerShield);
           if (this.ball.owner && this.ball.owner.team === 'away' && bDist < stealRange) {
             const prevOwner = this.ball.owner;
             prevOwner.stealCooldown = 1.1;
