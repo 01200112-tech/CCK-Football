@@ -1,5 +1,5 @@
 // =========================================================
-// ui/menu.js（修正版：GK判定エリア修正＆自動修復・OMF追加・LSB/RSB/RMF/LMF/RWG/LWG/CMF表記統一）
+// ui/menu.js（大型アプデ完全版：8能力値・身長・適正外-15表示・デュエット緑色判定・3種BOXピックアップ表示）
 // =========================================================
 
 window.GameMenu = {
@@ -24,7 +24,6 @@ window.GameMenu = {
     { role: 'cf',  top: 14, left: 50 }
   ],
 
-  // 表記を統一するヘルパー（古いセーブデータも綺麗に表示）
   formatRoleLabel(role) {
     const r = String(role || '').toUpperCase();
     if (r === 'LB') return 'LSB';
@@ -38,36 +37,28 @@ window.GameMenu = {
     return r;
   },
 
-  // 座標(top%, left%)からその場所のポジションを自動判定
   getRoleFromCoord(top, left) {
-    // ★GKはゴール前の中央のみ！（ペナルティエリアの左右や前はCB/LSB/RSBになる）
     if (top >= 82 && left >= 38 && left <= 62) return 'gk';
-
-    // 最終ライン（DF）
     if (top >= 62) {
       if (left < 28) return 'lsb';
       if (left > 72) return 'rsb';
       return 'cb';
     }
-    // 守備的中盤（DMF / LMF / RMF）
     if (top >= 47) {
       if (left < 28) return 'lmf';
       if (left > 72) return 'rmf';
       return 'dmf';
     }
-    // 中盤（CMF / LMF / RMF）
     if (top >= 35) {
       if (left < 28) return 'lmf';
       if (left > 72) return 'rmf';
       return 'cmf';
     }
-    // トップ下（OMF）
     if (top >= 23) {
       if (left < 28) return 'lwg';
       if (left > 72) return 'rwg';
       return 'omf';
     }
-    // 一番前（FWエリア）
     if (left < 32) return 'lwg';
     if (left > 68) return 'rwg';
     return 'cf';
@@ -145,15 +136,15 @@ window.GameMenu = {
           padding:12px; background:rgba(15,23,42,0.72); min-height:0;
         ">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-shrink:0;">
-            <span style="font-size:14px; font-weight:900; color:#e2e8f0; letter-spacing:0.05em;">GACHA BOX</span>
+            <span style="font-size:14px; font-weight:900; color:#e2e8f0; letter-spacing:0.05em;">GACHA BOX（クロスゲー）</span>
             <span style="font-size:13px; font-weight:800; color:${freeReady ? '#4ade80' : '#facc15'};">
               20分無料単発: ${freeText}
             </span>
           </div>
           <div style="flex:1; display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; min-height:0;">
             ${this.gachaCardHtml('box250', 'BIGTIME & EPIC', `${s.box250.remaining}/250`, '1週間更新・当たり7体', s.box250.first10Discount ? '初回10連 500' : '10連 900', '#f59e0b')}
-            ${this.gachaCardHtml('box150', 'EPIC BOX', `${s.box150.remaining}/150`, '5日更新', '10連 900', '#a855f7')}
-            ${this.gachaCardHtml('box30', 'HIGHLIGHT', `${s.box30.remaining}/30`, '常設30BOX・当たり1体', '10連 900', '#0ea5e9')}
+            ${this.gachaCardHtml('box150', 'CROSS EPIC BOX', `${s.box150.remaining}/150`, '5日更新・当たり3体', '10連 900', '#a855f7')}
+            ${this.gachaCardHtml('box30', 'CROSS HIGHLIGHT', `${s.box30.remaining}/30`, '常設30BOX・当たり1体', '10連 900', '#0ea5e9')}
           </div>
         </div>
 
@@ -303,15 +294,32 @@ window.GameMenu = {
     const box = s[boxType];
     const freeReady = window.GameData.canFreeSingle();
     const cost10 = (boxType === 'box250' && box.first10Discount) ? 500 : 900;
-    const label = boxType === 'box250' ? '250BOX (BIGTIME & EPIC)' : (boxType === 'box150' ? '150BOX (EPIC)' : '30BOX (HIGHLIGHT)');
+    const label = boxType === 'box250' ? '250BOX (BIGTIME & EPIC)' : (boxType === 'box150' ? '150BOX (CROSS EPIC)' : '30BOX (CROSS HIGHLIGHT)');
+
+    const poolIds = (window.GACHA_POOLS && window.GACHA_POOLS[boxType]) ? window.GACHA_POOLS[boxType] : [];
+    const pickupPlayers = poolIds.map(id => window.GameData.getPlayerById(id));
 
     this.root.innerHTML = `
       ${this.topBarHtml(label, true)}
       <div style="flex:1; display:flex; flex-direction:column; padding:16px; gap:14px; overflow-y:auto;">
-        <div style="text-align:center; padding:18px; border-radius:14px; background:rgba(15,23,42,0.85); border:1px solid #334155;">
-          <div style="font-size:34px; font-weight:900; color:#facc15;">残り ${box.remaining} 体</div>
+        <div style="text-align:center; padding:16px; border-radius:14px; background:rgba(15,23,42,0.85); border:1px solid #334155;">
+          <div style="font-size:32px; font-weight:900; color:#facc15;">残り ${box.remaining} 体</div>
           <div style="font-size:14px; color:#cbd5e1; margin-top:4px;">アタリ枠 残り <b style="color:#38bdf8;">${box.hitsRemaining}</b> 体</div>
         </div>
+
+        ${pickupPlayers.length > 0 ? `
+          <div style="padding:10px 12px; border-radius:12px; background:rgba(15,23,42,0.82); border:1px solid rgba(250,204,21,0.35);">
+            <div style="font-size:12px; font-weight:900; color:#fde047; margin-bottom:6px;">★ 当たり枠ピックアップ（${pickupPlayers.length}名）</div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              ${pickupPlayers.map(pl => `
+                <div style="font-size:11px; font-weight:800; padding:4px 10px; border-radius:999px; background:rgba(30,41,59,0.95); border:1px solid #facc15; color:#fff;">
+                  ${pl.name} <span style="color:#38bdf8;">(${this.formatRoleLabel(pl.role)} / ${pl.height}cm)</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+
         <div style="display:flex; gap:12px; flex-wrap:wrap;">
           <button id="pull-free" ${freeReady ? '' : 'disabled'} style="flex:1; min-width:140px; padding:15px; border-radius:12px; border:none; background:${freeReady ? '#22c55e' : '#334155'}; color:#fff; font-size:16px; font-weight:900; cursor:${freeReady ? 'pointer' : 'not-allowed'};">
             ${freeReady ? '無料単発!' : `次回 ${window.GameData.freeSingleRemainText()}`}
@@ -346,7 +354,7 @@ window.GameMenu = {
             <div style="border:2px solid ${r.isHit ? '#facc15' : '#475569'}; background:${r.isHit ? 'rgba(113,63,18,0.55)' : 'rgba(30,41,59,0.9)'}; border-radius:12px; padding:10px; text-align:center;">
               <div style="font-size:10px; font-weight:900; color:${r.isHit ? '#fde047' : '#94a3b8'};">${r.player.rarity}</div>
               <div style="font-size:13px; font-weight:900; color:#fff; margin-top:3px;">${r.player.name}</div>
-              <div style="font-size:11px; color:#38bdf8; margin-top:2px;">${this.formatRoleLabel(r.player.role)}</div>
+              <div style="font-size:11px; color:#38bdf8; margin-top:2px;">${this.formatRoleLabel(r.player.role)} / ${r.player.height || 180}cm</div>
             </div>
           `).join('')}
         </div>
@@ -368,7 +376,7 @@ window.GameMenu = {
         <div style="border:2px solid #38bdf8; border-radius:16px; padding:20px; background:rgba(15,23,42,0.88); display:flex; flex-direction:column; justify-content:space-between;">
           <div>
             <div style="font-size:26px; font-weight:900;">div戦</div>
-            <div style="font-size:14px; color:#cbd5e1; margin-top:10px; line-height:1.6;">現在 <b>DIV ${s.division}</b><br>div 1〜10まであるよ</div>
+            <div style="font-size:14px; color:#cbd5e1; margin-top:10px; line-height:1.6;">現在 <b>DIV ${s.division}</b><br>divに応じて相手の強さが変わるよ！</div>
           </div>
           <button id="start-div" style="padding:14px; border:none; border-radius:10px; background:#0ea5e9; color:#fff; font-size:17px; font-weight:900; cursor:pointer;">DIV挑戦</button>
         </div>
@@ -414,13 +422,12 @@ window.GameMenu = {
     document.getElementById('start-free').addEventListener('click', () => launch('free'));
   },
 
-  // 3. イーフト風チーム画面
+  // 3. イーフト風チーム画面（適正ポジション緑色＆-15表示）
   renderTeam() {
     const s = window.GameData.save;
     if (!Array.isArray(s.slotCoords) || s.slotCoords.length !== 11) {
       s.slotCoords = this.pitchSlots433.map(sl => ({ top: sl.top, left: sl.left }));
     }
-    // ★今の座標からロールを自動で再計算して、GK4人バグなどを即座に修復！
     s.slotRoles = s.slotCoords.map(c => this.getRoleFromCoord(c.top, c.left));
     window.GameData.persist();
 
@@ -458,9 +465,13 @@ window.GameMenu = {
 
           ${s.slotCoords.map((coord, idx) => {
             const p = window.GameData.getPlayerById(s.starters[idx]);
-            const showRole = this.formatRoleLabel(s.slotRoles[idx]);
+            const assignedRole = s.slotRoles[idx];
+            const showRole = this.formatRoleLabel(assignedRole);
             const isSel = this.selectedStarterIdx === idx;
+            const isFit = window.GameData.isPositionMatch ? window.GameData.isPositionMatch(p, assignedRole) : true;
             const rarityColor = p.rarity === 'BIGTIME' ? '#f59e0b' : (p.rarity === 'EPIC' ? '#a855f7' : (p.rarity === 'HIGHLIGHT' ? '#0ea5e9' : '#e2e8f0'));
+            const borderColor = isSel ? '#fde047' : (!isFit ? '#f87171' : (this.duetMode ? '#4ade80' : rarityColor));
+
             return `
               <div class="pitch-node" data-idx="${idx}" style="
                 position:absolute; top:${coord.top}%; left:${coord.left}%;
@@ -470,16 +481,18 @@ window.GameMenu = {
               ">
                 <div class="node-circle" style="
                   width:48px; height:48px; border-radius:50%;
-                  border:3px solid ${isSel ? '#fde047' : (this.duetMode ? '#38bdf8' : rarityColor)};
+                  border:3px solid ${borderColor};
                   background:rgba(15,23,42,0.92);
-                  box-shadow:${isSel ? '0 0 18px #fde047' : '0 4px 10px rgba(0,0,0,0.6)'};
+                  box-shadow:${isSel ? '0 0 18px #fde047' : (!isFit ? '0 0 12px rgba(248,113,113,0.7)' : '0 4px 10px rgba(0,0,0,0.6)')};
                   display:flex; align-items:center; justify-content:center;
-                  font-size:11px; font-weight:900; color:${rarityColor};
+                  font-size:11px; font-weight:900; color:${!isFit ? '#f87171' : rarityColor};
                 ">${showRole}</div>
                 <div style="
                   margin-top:2px; background:rgba(2,6,23,0.88); color:#fff;
                   padding:1px 6px; border-radius:4px; font-size:9px; font-weight:800; white-space:nowrap;
-                ">${p.name.split(' ').slice(-1)[0]}</div>
+                ">
+                  ${p.name.split(' ').slice(-1)[0]}${!isFit ? ' <span style="color:#f87171;">-15</span>' : ''}
+                </div>
               </div>
             `;
           }).join('')}
@@ -487,19 +500,19 @@ window.GameMenu = {
           <button id="btn-pos-duet" style="
             position:absolute; left:14px; bottom:14px; z-index:6;
             width:58px; height:58px; border-radius:50%;
-            border:2px solid ${this.duetMode ? '#fde047' : '#fff'};
-            background:${this.duetMode ? 'rgba(202,138,4,0.88)' : 'rgba(15,23,42,0.82)'};
+            border:2px solid ${this.duetMode ? '#4ade80' : '#fff'};
+            background:${this.duetMode ? 'rgba(21,128,61,0.92)' : 'rgba(15,23,42,0.82)'};
             color:#fff; font-size:26px; font-weight:900; cursor:pointer;
             box-shadow:0 6px 18px rgba(0,0,0,0.55);
           " title="ポジションデュエット">✥</button>
 
-          <div style="position:absolute; left:80px; bottom:24px; z-index:5; font-size:11px; font-weight:800; background:rgba(2,6,23,0.78); padding:4px 10px; border-radius:999px; color:${this.duetMode ? '#fde047' : '#e2e8f0'};">
-            ${this.duetMode ? 'ON：選手を長押しして移動（CF/OMF/RWG/LSB/RSB等が自動表示）' : '✥をタップしてポジションデュエットON'}
+          <div style="position:absolute; left:80px; bottom:24px; z-index:5; font-size:11px; font-weight:800; background:rgba(2,6,23,0.78); padding:4px 10px; border-radius:999px; color:${this.duetMode ? '#4ade80' : '#e2e8f0'};">
+            ${this.duetMode ? 'ON：長押し移動中 適正ポジション＝緑色 / 適正外＝赤色(-15)' : '✥をタップしてポジションデュエットON'}
           </div>
 
           ${this.leftDrawer ? `
             <div style="
-              position:absolute; top:10px; left:10px; bottom:80px; width:min(76%, 320px);
+              position:absolute; top:10px; left:10px; bottom:80px; width:min(78%, 340px);
               background:rgba(15,23,42,0.96); border:2px solid #38bdf8; border-radius:14px;
               padding:12px; z-index:10; display:flex; flex-direction:column;
             ">
@@ -510,13 +523,16 @@ window.GameMenu = {
               <div style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px;">
                 ${(this.leftDrawer === 'bench' ? s.bench : reserveIds).map((id, idx) => {
                   const p = window.GameData.getPlayerById(id);
+                  const st = p.stats || {};
                   return `
                     <div class="drawer-player" data-idx="${idx}" data-id="${id}" style="border:1px solid #334155; border-radius:10px; padding:8px 10px; background:rgba(30,41,59,0.92); cursor:pointer;">
                       <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:900;">
-                        <span style="color:#fff;">${p.name}</span>
+                        <span style="color:#fff;">${p.name} <span style="color:#94a3b8; font-size:10px;">(${p.height || 180}cm)</span></span>
                         <span style="color:#38bdf8;">${this.formatRoleLabel(p.role)} / ${p.rarity}</span>
                       </div>
-                      <div style="font-size:10px; color:#cbd5e1; margin-top:2px;">速${p.stats.speed} 蹴${p.stats.shoot} パ${p.stats.pass} 守${p.stats.defense} 体${p.stats.stamina}</div>
+                      <div style="font-size:10px; color:#cbd5e1; margin-top:3px; line-height:1.4;">
+                        速${st.speed ?? 78} 蹴${st.shoot ?? 78} パ${st.pass ?? 78} 精${st.passAcc ?? 78} ド${st.dribble ?? 78} 頭${st.heading ?? 72} 守${st.defense ?? 78} 体${st.stamina ?? 78}
+                      </div>
                     </div>
                   `;
                 }).join('')}
@@ -549,6 +565,7 @@ window.GameMenu = {
 
     this.root.querySelectorAll('.pitch-node').forEach(node => {
       const idx = Number(node.dataset.idx);
+      const playerObj = window.GameData.getPlayerById(s.starters[idx]);
       let holdTimer = null;
       let dragging = false;
 
@@ -578,9 +595,12 @@ window.GameMenu = {
           node.style.cursor = 'grabbing';
           const circle = node.querySelector('.node-circle');
           if (circle) {
+            const isFit = window.GameData.isPositionMatch ? window.GameData.isPositionMatch(playerObj, s.slotRoles[idx]) : true;
+            const c = isFit ? '#4ade80' : '#f87171';
             circle.style.transform = 'scale(1.22)';
-            circle.style.borderColor = '#fde047';
-            circle.style.boxShadow = '0 0 22px #fde047';
+            circle.style.borderColor = c;
+            circle.style.color = c;
+            circle.style.boxShadow = `0 0 22px ${c}`;
           }
         }, 150);
       });
@@ -595,7 +615,15 @@ window.GameMenu = {
 
         const liveRole = this.getRoleFromCoord(topPct, leftPct);
         const circle = node.querySelector('.node-circle');
-        if (circle) circle.textContent = this.formatRoleLabel(liveRole);
+        if (circle) {
+          circle.textContent = this.formatRoleLabel(liveRole);
+          // ★長押しドラッグ中、適正ポジションなら緑色、適正外なら赤色で表示！
+          const isFit = window.GameData.isPositionMatch ? window.GameData.isPositionMatch(playerObj, liveRole) : true;
+          const c = isFit ? '#4ade80' : '#f87171';
+          circle.style.borderColor = c;
+          circle.style.color = c;
+          circle.style.boxShadow = `0 0 22px ${c}`;
+        }
       });
 
       const endHold = (e) => {
