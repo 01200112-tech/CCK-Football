@@ -1,10 +1,5 @@
 // =========================================================
-// engine/ai_tactics.js（ドリブル強化＆CPUドリブル対応版 v13）
-// ・スピードを上げず、奪取判定を少しだけ引き締めてドリブルを強く
-// ・相手AIもスペースがあれば積極的にドリブルで運ぶように
-// ・OMF（積極攻撃参加）/ LSB / RSB / CMF / LWG / RWG に対応
-// ・SBのバランス付きオーバーラップ・中盤の空きスペース探索・FWの裏抜け
-// ・スライディングのdefenseScale連動（通常は弱め・当たり選手は強め）
+// engine/ai_tactics.js（大型アプデ完全版：dribbleSpeed / dribbleShield / passAccuracy連動）
 // =========================================================
 
 window.AITactics = {
@@ -153,7 +148,7 @@ window.AITactics = {
   },
 
   // ---------------------------------------------------------
-  // 移動・スライディング物理＆奪取判定（ドリブル少し強化＋defenseScale連動）
+  // 移動・スライディング物理＆奪取判定（dribbleShield + defenseScale連動）
   // ---------------------------------------------------------
   steerPlayer(p, targetVx, targetVz, dt, ball = null) {
     const P = window.PITCH_CONST;
@@ -182,10 +177,13 @@ window.AITactics = {
       p.slideVx *= Math.pow(0.28, dt);
       p.slideVz *= Math.pow(0.28, dt);
 
-      // ★スライディングの奪取範囲：通常選手はやや狭め（ドリブルが少し強い）、当たり選手は広め
+      // ★スライディング奪取範囲：保持者のdribbleShield（取られにくさ）を反映！
       const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
       const defBonus = Math.max(0, defScale - 1.0);
-      const slideStealRange = 1.32 + defBonus * 1.9;
+      const ownerShield = (ball && ball.owner && ball.owner.phys && ball.owner.phys.dribbleShield)
+        ? ball.owner.phys.dribbleShield
+        : 1.0;
+      const slideStealRange = (1.32 + defBonus * 1.9) / Math.max(0.75, ownerShield);
 
       if (ball && ball.owner && ball.owner.team !== p.team) {
         const d = Math.hypot(ball.x - p.x, ball.z - p.z);
@@ -211,7 +209,6 @@ window.AITactics = {
       }
     } else {
       const accel = p.phys ? p.phys.accelRate : 13.5;
-      // ★ボール保持時（ドリブル中）はレスポンスを少しだけ良くして、切り返し・運びやすさを強化
       const hasBallNow = ball && ball.owner === p;
       const dribbleAccelMult = hasBallNow ? 1.18 : 1.0;
       const lerp = Math.min(1, accel * dribbleAccelMult * dt);
@@ -277,7 +274,6 @@ window.AITactics = {
       const r = p.role;
 
       if (hasBallTeam) {
-        // ===== 攻撃時 =====
         const carrier = owner || ball;
 
         if (r === 'cf') {
@@ -300,7 +296,6 @@ window.AITactics = {
           tz = ballNearRight ? P.HALF_H - 8 : Math.max(12, p.baseZ);
           runMult = 1.15;
         } else if (r === 'omf' || r === 'amf') {
-          // ★OMF：積極的に攻撃参加してゴール前・ライン間（バイタル）へ飛び込む！
           const anchorX = Math.min(P.HALF_W - 10, Math.max(p.baseX + 14, oppLineX - 4.5));
           const anchorZ = ball.z * 0.35;
           const open = this.findOpenSpace(anchorX, anchorZ, ball, awayPlayers, 7.5, 8);
@@ -338,7 +333,6 @@ window.AITactics = {
           tz = p.baseZ;
         }
       } else {
-        // ===== 守備時 =====
         if (p === pressHelper && Math.hypot(ball.x - p.x, ball.z - p.z) < 16) {
           tx = ball.x - 2.0;
           tz = ball.z;
@@ -373,7 +367,7 @@ window.AITactics = {
   },
 
   // ---------------------------------------------------------
-  // アウェイCPU（強化＋積極的なドリブル突破判断を追加）
+  // アウェイCPU
   // ---------------------------------------------------------
   chooseBestCPUPassTarget(carrier, awayPlayers, homePlayers) {
     let bestMate = null;
@@ -414,6 +408,8 @@ window.AITactics = {
     for (let i = 0; i < awayPlayers.length; i++) {
       const p = awayPlayers[i];
       const maxSpd = p.phys ? p.phys.maxSpeed : 7.8;
+      const dribbleSpd = (p.phys && p.phys.dribbleSpeed) ? p.phys.dribbleSpeed : maxSpd;
+      const passAcc = (p.phys && p.phys.passAccuracy) ? p.phys.passAccuracy : 0.92;
       p.isMatchUp = false;
 
       // GK
@@ -434,7 +430,7 @@ window.AITactics = {
         continue;
       }
 
-      // ===== ボール保持時（ドリブル積極化＋パス＆シュート判断） =====
+      // ===== ボール保持時（ドリブル速度にdribbleSpeedを使用） =====
       if (ball.owner === p) {
         const goalDist = Math.hypot(-P.HALF_W - p.x, -p.z);
 
@@ -452,7 +448,7 @@ window.AITactics = {
           continue;
         }
 
-        // 2. 近くに敵が迫っている時だけ優先的にパス。スペースがあればドリブルで運ぶ！
+        // 2. パス判断（passAccuracy連動のわずかなズレあり）
         const nearestOpp = this.getNearestOpponentDist(p.x, p.z, homePlayers);
         p.aiThinkTimer -= dt;
         const shouldPass = (nearestOpp < 4.8) || (p.aiThinkTimer <= 0 && nearestOpp < 8.5 && Math.random() < 0.50);
@@ -463,39 +459,41 @@ window.AITactics = {
           if (mate) {
             const dist = Math.hypot(mate.x - p.x, mate.z - p.z);
             ball.lastKicker = p;
+            const spread = Math.max(0, (1.0 - passAcc) * 3.8);
+            const jitterX = (Math.random() - 0.5) * spread * 2;
+            const jitterZ = (Math.random() - 0.5) * spread * 2;
 
             if (dist > 20 || (Math.abs(p.z) > 15 && p.x < 10)) {
               const g = (window.PHYSICS_CONST && window.PHYSICS_CONST.GRAVITY) ? window.PHYSICS_CONST.GRAVITY : 13.2;
               const loftY = 4.4 + Math.random() * 2.4;
               const flightTime = Math.max(0.55, (2 * loftY) / g);
-              const tx = mate.x + mate.vx * Math.min(0.45, flightTime * 0.4);
-              const tz = mate.z + mate.vz * Math.min(0.45, flightTime * 0.4);
+              const tx = mate.x + mate.vx * Math.min(0.45, flightTime * 0.4) + jitterX;
+              const tz = mate.z + mate.vz * Math.min(0.45, flightTime * 0.4) + jitterZ;
               const spd = this.clamp((Math.hypot(tx - p.x, tz - p.z) / flightTime) * 0.92, 16, 35);
               window.PhysicsEngine.kickBall(ball, p, tx, tz, { speed: spd, loftY });
               if (window.SoundFX) window.SoundFX.playKick(0.85);
             } else {
-              window.PhysicsEngine.kickBall(ball, p, mate.x + mate.vx * 0.32, mate.z + mate.vz * 0.32, { speed: 34, loftY: 0.3 });
+              window.PhysicsEngine.kickBall(ball, p, mate.x + mate.vx * 0.32 + jitterX, mate.z + mate.vz * 0.32 + jitterZ, { speed: 34, loftY: 0.3 });
               if (window.SoundFX) window.SoundFX.playKick(0.72);
             }
             continue;
           }
         }
 
-        // 3. ドリブルでゴール方向へ運ぶ（一番近い相手が正面にいたら少し横へかわす）
+        // 3. ドリブルでゴール方向へ運ぶ（★dribbleSpeedを使用）
         const closestDef = this.getClosestPlayer(homePlayers.filter(h => h.role !== 'gk'), p.x, p.z);
         let dx = -P.HALF_W - p.x;
         let dz = (0 - p.z) * 0.32;
         if (closestDef) {
           const defDist = Math.hypot(closestDef.x - p.x, closestDef.z - p.z);
           if (defDist < 8.5 && closestDef.x < p.x) {
-            // 相手を避けてサイドのスペースへドリブルでかわす
             const evadeSign = (p.z >= closestDef.z) ? 1 : -1;
             dz += evadeSign * 14.0;
           }
         }
         const d = Math.max(0.1, Math.hypot(dx, dz));
         const dribbleMult = nearestOpp > 6.5 ? 1.12 : 1.00;
-        this.steerPlayer(p, (dx / d) * maxSpd * dribbleMult, (dz / d) * maxSpd * dribbleMult, dt, ball);
+        this.steerPlayer(p, (dx / d) * dribbleSpd * dribbleMult, (dz / d) * dribbleSpd * dribbleMult, dt, ball);
         continue;
       }
 
@@ -517,10 +515,13 @@ window.AITactics = {
           this.steerPlayer(p, (dx / d) * maxSpd * 1.22, (dz / d) * maxSpd * 1.22, dt, ball);
         }
 
-        // ★ドリブルを少しだけ強くするため、通常奪取範囲をわずかに引き締め
+        // ★奪取判定にホーム保持者のdribbleShield（取られにくさ）を反映！
         const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
+        const ownerShield = (ball.owner && ball.owner.phys && ball.owner.phys.dribbleShield)
+          ? ball.owner.phys.dribbleShield
+          : 1.0;
         const canSteal = !(p.stealCooldown > 0) && ball.owner && ball.owner.team === 'home' && !(ball.owner.slideTimer > 0);
-        const stealRange = (p.isMatchUp ? 1.62 : 1.26) * (0.9 + Math.max(0, defScale - 1.0) * 0.6);
+        const stealRange = ((p.isMatchUp ? 1.62 : 1.26) * (0.9 + Math.max(0, defScale - 1.0) * 0.6)) / Math.max(0.75, ownerShield);
         if (canSteal && d < stealRange) {
           ball.owner.stealCooldown = 1.0;
           ball.owner = p;
