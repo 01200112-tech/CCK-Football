@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（大型アプデ完全版：8能力値・身長・適正ポジション-15・ドリブル/スピード分離・div連動CPU編成）
+// main.js（守備弱体化＆ダブル・アップ・ロードマップ連動完全版）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -409,7 +409,6 @@ const GameApp = {
     }
   },
 
-  // ★身長（aerialReach）をヘディング到達高さ・距離に反映
   canDoHeader(p) {
     if (!p || this.ball.owner || this.ball.inGoalNet) return false;
     const reach = (p.phys && typeof p.phys.aerialReach === 'number') ? p.phys.aerialReach : 0;
@@ -419,7 +418,6 @@ const GameApp = {
     return dist < (4.8 + Math.max(0, reach * 0.8));
   },
 
-  // ★ヘディング威力（headingPower＋身長）を反映
   doHeaderShoot(p) {
     const P = window.PITCH_CONST;
     const inp = this.getInputDir();
@@ -538,11 +536,18 @@ const GameApp = {
       ? window.GameData.save.slotCoords
       : null;
 
-    // ★Division(1〜10)に応じて相手チームを自動編成
+    // ★ロードマップ戦ならステージ別チーム、それ以外はDivision連動チーム
+    const matchMode = (hasGameData && window.GameData.save.matchMode) ? window.GameData.save.matchMode : 'free';
     const currentDiv = (hasGameData && window.GameData.save.division) ? window.GameData.save.division : 10;
-    const awayRoster = (hasGameData && typeof window.GameData.getAwayTeamByDivision === 'function')
-      ? window.GameData.getAwayTeamByDivision(currentDiv)
-      : ((window.PLAYER_UTILS && window.PLAYER_UTILS.getDefaultTeam) ? window.PLAYER_UTILS.getDefaultTeam('away') : []);
+    let awayRoster = [];
+    if (hasGameData && matchMode === 'roadmap' && typeof window.GameData.getAwayTeamByRoadmapStage === 'function') {
+      const stage = window.GameData.save.roadmapActiveStage || 1;
+      awayRoster = window.GameData.getAwayTeamByRoadmapStage(stage);
+    } else if (hasGameData && typeof window.GameData.getAwayTeamByDivision === 'function') {
+      awayRoster = window.GameData.getAwayTeamByDivision(currentDiv);
+    } else {
+      awayRoster = (window.PLAYER_UTILS && window.PLAYER_UTILS.getDefaultTeam) ? window.PLAYER_UTILS.getDefaultTeam('away') : [];
+    }
 
     const SPEED_SCALE = 0.8;
     const PITCH_SCALE = 1.2;
@@ -564,7 +569,6 @@ const GameApp = {
 
       let rawPhys;
       if (hasGameData && data.stats) {
-        // ★配置ポジション(role)を渡して適正外-15ペナルティを適用！
         rawPhys = window.GameData.computePhysics(data, role);
       } else if (window.PLAYER_UTILS && data.id) {
         rawPhys = window.PLAYER_UTILS.computePhysics(data);
@@ -764,7 +768,6 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
-  // ★パス精度（passAccuracy）をターゲットのブレに反映
   doPlayerPass(p, isThrough, isFly = false, power = 0.5) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
@@ -811,7 +814,6 @@ const GameApp = {
       this.passTargetPlayer = null;
     }
 
-    // パス精度が低い選手ほど、ターゲット位置が少しだけズレる
     const spread = Math.max(0, (1.0 - passAcc) * (isFly ? 4.8 : 2.6));
     if (spread > 0.05) {
       targetX += (Math.random() - 0.5) * spread * 2;
@@ -959,6 +961,7 @@ const GameApp = {
     else if (act.type === 'curve') this.doPlayerShoot(p, true, act.power);
   },
 
+  // ★インターセプト範囲＆通常ピックアップ範囲を弱体化（パスが通りやすく）
   checkLooseBallPickup() {
     if (this.ball.owner || this.ball.kickIgnoreTimer > 0 || this.ball.inGoalNet) return;
 
@@ -984,8 +987,9 @@ const GameApp = {
       if (this.ball.y > 1.85) continue;
       const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
 
-      const interceptBonus = (isOpponentPass(p) && this.ball.y < 1.15) ? (p.isMatchUp ? 0.45 : 0.20) : 0;
-      const baseRange = (p.isMatchUp ? 2.1 : 1.8) * (0.85 + defScale * 0.15) + interceptBonus;
+      // ★相手パスへのインターセプト補正を大幅に下げ、ピックアップ範囲も縮小
+      const interceptBonus = (isOpponentPass(p) && this.ball.y < 1.15) ? (p.isMatchUp ? 0.15 : 0.05) : 0;
+      const baseRange = (p.isMatchUp ? 1.48 : 1.32) * (0.85 + defScale * 0.12) + interceptBonus;
       const pickupRange = isHardShot ? baseRange * 0.42 : baseRange;
       const d = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
       if (d < pickupRange && d < bestD) { bestD = d; closest = p; }
@@ -1087,7 +1091,6 @@ const GameApp = {
         const hasBall = this.ball.owner === this.activePlayer;
         this.activePlayer.isMatchUp = !this.isHomeAttacking() && !hasBall && this.touchMatchUp;
 
-        // ★ボール保持中は「ドリブル速度」、非保持＆守備時は「スピード」を使用！
         const moveSpd = hasBall
           ? ((this.activePlayer.phys && this.activePlayer.phys.dribbleSpeed) ? this.activePlayer.phys.dribbleSpeed : 7.5)
           : ((this.activePlayer.phys && this.activePlayer.phys.maxSpeed) ? this.activePlayer.phys.maxSpeed : 7.68);
@@ -1117,12 +1120,12 @@ const GameApp = {
           targetVx = (inp.x * moveSpd * 0.88 + assistVx) * 0.62;
           targetVz = (inp.z * moveSpd * 0.88 + assistVz) * 0.62;
 
-          // ★奪取判定に、相手保持者の「ドリブルの取られにくさ（dribbleShield）」を反映！
+          // ★プレイヤー操作マッチアップ奪取範囲も約28%弱体化（1.35 -> 0.98）
           const defScale = (this.activePlayer.phys && this.activePlayer.phys.defenseScale) ? this.activePlayer.phys.defenseScale : 1.0;
           const ownerShield = (this.ball.owner && this.ball.owner.phys && this.ball.owner.phys.dribbleShield)
             ? this.ball.owner.phys.dribbleShield
             : 1.0;
-          const stealRange = (1.35 + Math.max(0, defScale - 1.0) * 1.1) / Math.max(0.75, ownerShield);
+          const stealRange = (0.98 + Math.max(0, defScale - 1.0) * 0.75) / Math.max(0.75, ownerShield);
           if (this.ball.owner && this.ball.owner.team === 'away' && bDist < stealRange) {
             const prevOwner = this.ball.owner;
             prevOwner.stealCooldown = 1.1;
