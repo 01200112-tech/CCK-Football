@@ -1,5 +1,5 @@
 // =========================================================
-// data/game_data.js（大型アプデ完全版：8能力値・身長・適正ポジション-15・3種BOX個別プール・div連動CPU編成）
+// data/game_data.js（イベントコイン制限なし版：いつでも受取OK）
 // =========================================================
 
 window.GAME_STORAGE_KEY = 'cck_football_save_v1';
@@ -85,7 +85,7 @@ window.MASTER_PLAYERS = [
   },
 
   // =========================================================
-  // 既存BIGTIME / EPIC / HIGHLIGHT（8能力値＆身長＆positionDuet補完）
+  // 既存BIGTIME / EPIC / HIGHLIGHT
   // =========================================================
   { id: 'bt_messi', name: 'L. MESSI (BT)', role: 'rw', positionDuet: ['rw', 'omf', 'cf'], rarity: 'BIGTIME', height: 170, weight: 72, skills: [], stats: { speed: 94, shoot: 98, pass: 99, passAcc: 98, dribble: 99, heading: 70, defense: 68, stamina: 88 } },
   { id: 'bt_mbappe', name: 'K. MBAPPE (BT)', role: 'cf', positionDuet: ['cf', 'lw'], rarity: 'BIGTIME', height: 178, weight: 75, skills: [], stats: { speed: 99, shoot: 96, pass: 88, passAcc: 85, dribble: 95, heading: 80, defense: 66, stamina: 92 } },
@@ -100,7 +100,7 @@ window.MASTER_PLAYERS = [
   { id: 'hl_vvd', name: 'VAN DIJK', role: 'cb', positionDuet: ['cb'], rarity: 'HIGHLIGHT', height: 193, weight: 92, skills: [], stats: { speed: 82, shoot: 72, pass: 80, passAcc: 78, dribble: 70, heading: 94, defense: 94, stamina: 87 } },
 
   // =========================================================
-  // NORMAL（初期＆ハズレ枠：全選手に8能力値＆positionDuet補完）
+  // NORMAL（初期＆ハズレ枠）
   // =========================================================
   { id: 'n_gk1', name: 'ALISSON', role: 'gk', positionDuet: ['gk'], rarity: 'NORMAL', height: 193, weight: 91, skills: [], stats: { speed: 68, shoot: 60, pass: 82, passAcc: 80, dribble: 65, heading: 62, defense: 88, stamina: 82 } },
   { id: 'n_lb1', name: 'T. HERNANDEZ', role: 'lb', positionDuet: ['lb'], rarity: 'NORMAL', height: 184, weight: 81, skills: [], stats: { speed: 88, shoot: 74, pass: 78, passAcc: 78, dribble: 80, heading: 74, defense: 78, stamina: 86 } },
@@ -186,20 +186,16 @@ window.GameData = {
     this.persist();
   },
 
+  // ★イベントコインはいつでも受け取りOK！
   canClaimEventCoin() {
-    return (Date.now() - (this.save.lastEventCoinAt || 0)) >= 15 * 60 * 1000;
+    return true;
   },
 
   eventCoinRemainText() {
-    const diff = 15 * 60 * 1000 - (Date.now() - (this.save.lastEventCoinAt || 0));
-    if (diff <= 0) return '受取OK!';
-    const m = Math.floor(diff / 60000);
-    const s = Math.floor((diff % 60000) / 1000);
-    return `${m}:${String(s).padStart(2, '0')}`;
+    return 'いつでもOK!';
   },
 
   claimEventCoin(amount = 50) {
-    if (!this.canClaimEventCoin()) return false;
     this.save.coins += amount;
     this.save.lastEventCoinAt = Date.now();
     this.persist();
@@ -241,7 +237,6 @@ window.GameData = {
     return this.save.ownedIds.filter(id => !used.has(id));
   },
 
-  // ★適正ポジション判定（positionDuetに一致すればtrue）
   isPositionMatch(player, assignedRole) {
     if (!player || !assignedRole) return true;
     const target = window.normalizeRole(assignedRole);
@@ -251,7 +246,6 @@ window.GameData = {
     return duet.includes(target);
   },
 
-  // ★実効ステータス取得（適正外は全能力値 -15、下限40）
   getEffectiveStats(player, assignedRole = null) {
     const base = (player && player.stats) ? player.stats : {
       speed: 78, shoot: 78, pass: 78, passAcc: 78, dribble: 78, heading: 78, defense: 78, stamina: 78
@@ -284,50 +278,39 @@ window.GameData = {
     };
   },
 
-  // ★物理パラメータ算出（スピード・ドリブル分離、身長反映、適正-15反映）
   computePhysics(player, assignedRole = null) {
     const st = this.getEffectiveStats(player, assignedRole);
     const height = (player && player.height) ? player.height : 180;
-    const heightDiff = height - 180; // 180cm基準
+    const heightDiff = height - 180;
 
     return {
-      // オフザボール＆守備時の移動速度（スピード基準）
       maxSpeed:      6.2 + (st.speed / 100) * 4.4,
       accelRate:     10.5 + (st.speed / 100) * 5.0,
-      // ボール保持中の移動速度（ドリブル基準）
       dribbleSpeed:  6.0 + (st.dribble / 100) * 4.5,
-      // ボールの取られにくさ（ドリブル基準：値が大きいほど奪われにくい）
       dribbleShield: 0.72 + (st.dribble / 100) * 0.56,
-      // シュート・パス
       kickSpeed:     28.0 + (st.shoot / 100) * 16.0,
       passPower:     0.85 + (st.pass / 100) * 0.35,
       passAccuracy:  0.70 + (st.passAcc / 100) * 0.30,
-      // 身長＆ヘディング（クロス・空中戦）
       headingPower:  0.78 + (st.heading / 100) * 0.52 + heightDiff * 0.008,
       aerialReach:   Math.max(-0.45, Math.min(0.95, heightDiff * 0.025)),
-      // 守備・スタミナ・カーブ
       defenseScale:  0.82 + (st.defense / 100) * 0.56,
       staminaScale:  0.65 + (st.stamina / 100) * 0.65,
       curlPower:     1.0 + (st.pass / 100) * 0.45,
       bodyStrength:  Math.max(0.75, 1.0 + heightDiff * 0.01),
-      // 適正フラグ
       isOutOfPosition: st.isOutOfPosition,
       effectiveStats: st
     };
   },
 
-  // ★Division(1〜10)に応じた相手チーム11人の自動編成
   getAwayTeamByDivision(div = 10) {
     const d = Math.max(1, Math.min(10, Number(div) || 10));
     const pick = (id) => this.getPlayerById(id);
 
-    // ベース（div10〜8：全員NORMAL）
     const baseNormal = [
       'n_gk1', 'n_lb1', 'n_cb1', 'n_cb2', 'n_rb1',
       'n_dmf1', 'n_cm1', 'n_cm2', 'n_lw1', 'n_rw1', 'n_cf1'
     ];
 
-    // div7〜5：HIGHLIGHTを少しずつ投入
     if (d <= 7 && d >= 5) {
       const team = [...baseNormal];
       if (d <= 7) team[10] = 'hl_haaland';
@@ -336,7 +319,6 @@ window.GameData = {
       return team.map(pick);
     }
 
-    // div4〜2：EPIC & HIGHLIGHT 主体（NORMAL少数）
     if (d <= 4 && d >= 2) {
       const team = [
         'n_gk1', 'n_lb1', 'hl_vvd', 'ep_maldini', 'n_rb1',
@@ -354,7 +336,6 @@ window.GameData = {
       return team.map(pick);
     }
 
-    // div1：全員 BIGTIME / EPIC / HIGHLIGHT の最強クラス
     if (d === 1) {
       return [
         'ep_neuer', 'bt_carlos_x', 'hl_vvd', 'ep_maldini', 'bt_lahm',
