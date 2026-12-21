@@ -1,5 +1,5 @@
 // =========================================================
-// ui/menu.js（チケット制ガチャ・8勝ダブルアップロードマップ・30分300コイン対応完全版）
+// ui/menu.js（年末年始SP 200BOX・シークレット表示・チケット制・8勝ロードマップ完全版）
 // =========================================================
 
 window.GameMenu = {
@@ -131,6 +131,7 @@ window.GameMenu = {
     const freeText = window.GameData.freeSingleRemainText();
     const mPts = s.missionPoints || 0;
     const mBadge = s.missionClaimed ? '受取済' : (mPts >= 30 ? '受取OK!' : `${mPts}/30 PT`);
+    const nyBox = s.box200 || { remaining: 200, hitsRemaining: 5, first10Free: true };
 
     this.root.innerHTML = `
       ${this.topBarHtml('CCK FOOTBALL', false)}
@@ -141,12 +142,20 @@ window.GameMenu = {
           padding:12px; background:rgba(15,23,42,0.72); min-height:0;
         ">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-shrink:0;">
-            <span style="font-size:14px; font-weight:900; color:#e2e8f0; letter-spacing:0.05em;">GACHA BOX（クロスゲー）</span>
+            <span style="font-size:14px; font-weight:900; color:#e2e8f0; letter-spacing:0.05em;">GACHA BOX（年末年始SP開催中！）</span>
             <span style="font-size:13px; font-weight:800; color:${freeReady ? '#4ade80' : '#facc15'};">
               20分無料単発: ${freeText}
             </span>
           </div>
-          <div style="flex:1; display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; min-height:0;">
+          <div style="flex:1; display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; min-height:0;">
+            ${this.gachaCardHtml(
+              'box200',
+              '⚡年末年始SP⚡',
+              `${nyBox.remaining}/200`,
+              'シークレット当たり5体',
+              nyBox.first10Free ? '初回10連 無料!' : '10連 500 / チケ5',
+              '#ef4444'
+            )}
             ${this.gachaCardHtml('box250', 'BIGTIME & EPIC', `${s.box250.remaining}/250`, '1週間更新・当たり7体', s.box250.first10Discount ? '初回10連 500' : '10連 900', '#f59e0b')}
             ${this.gachaCardHtml('box150', 'CROSS EPIC BOX', `${s.box150.remaining}/150`, '5日更新・当たり3体', '10連 900', '#a855f7')}
             ${this.gachaCardHtml('box30', 'CROSS HIGHLIGHT', `${s.box30.remaining}/30`, '常設30BOX・当たり1体', '10連 900', '#0ea5e9')}
@@ -164,7 +173,7 @@ window.GameMenu = {
       </div>
     `;
 
-    ['box250', 'box150', 'box30'].forEach((id) => {
+    ['box200', 'box250', 'box150', 'box30'].forEach((id) => {
       document.getElementById(`open-${id}`).addEventListener('click', () => this.renderGachaDetail(id));
     });
     document.getElementById('home-btn-match').addEventListener('click', () => this.renderMatchSelect());
@@ -366,13 +375,13 @@ window.GameMenu = {
         position:relative; height:100%; border:2px solid ${color}; border-radius:14px;
         background:linear-gradient(180deg, rgba(30,41,59,0.92) 0%, rgba(2,6,23,0.95) 100%);
         display:flex; flex-direction:column; align-items:center; justify-content:center;
-        cursor:pointer; padding:12px; text-align:center;
+        cursor:pointer; padding:10px; text-align:center;
       ">
-        <div style="position:absolute; top:8px; right:8px; font-size:12px; font-weight:900; background:rgba(0,0,0,0.75); border:1px solid ${color}; padding:3px 8px; border-radius:8px; color:${color};">${remain}</div>
-        <div style="font-size:28px; font-weight:900; color:#fff; letter-spacing:0.06em;">ガチャ</div>
-        <div style="font-size:14px; font-weight:900; color:${color}; margin-top:4px;">${title}</div>
+        <div style="position:absolute; top:8px; right:8px; font-size:11px; font-weight:900; background:rgba(0,0,0,0.75); border:1px solid ${color}; padding:3px 7px; border-radius:8px; color:${color};">${remain}</div>
+        <div style="font-size:24px; font-weight:900; color:#fff; letter-spacing:0.06em;">ガチャ</div>
+        <div style="font-size:13px; font-weight:900; color:${color}; margin-top:4px;">${title}</div>
         <div style="font-size:11px; color:#94a3b8; margin-top:6px;">${sub}</div>
-        <div style="font-size:13px; font-weight:900; color:#fde047; margin-top:10px; background:rgba(0,0,0,0.5); padding:4px 12px; border-radius:999px;">${price}</div>
+        <div style="font-size:12px; font-weight:900; color:#fde047; margin-top:10px; background:rgba(0,0,0,0.5); padding:4px 10px; border-radius:999px;">${price}</div>
       </div>
     `;
   },
@@ -380,11 +389,15 @@ window.GameMenu = {
   renderGachaDetail(boxType) {
     const s = window.GameData.save;
     const box = s[boxType];
+    const isNY = boxType === 'box200';
     const freeReady = window.GameData.canFreeSingle();
     const t1 = s.gachaTickets || 0;
     const t10 = s.ticket10s || 0;
-    const cost10 = (boxType === 'box250' && box.first10Discount) ? 500 : 900;
-    const label = boxType === 'box250' ? '250BOX (BIGTIME & EPIC)' : (boxType === 'box150' ? '150BOX (CROSS EPIC)' : '30BOX (CROSS HIGHLIGHT)');
+    const cost1 = isNY ? 50 : 100;
+    const cost10 = isNY ? 500 : ((boxType === 'box250' && box.first10Discount) ? 500 : 900);
+    const label = isNY
+      ? '⚡ 年末年始スペシャル 200BOX ⚡'
+      : (boxType === 'box250' ? '250BOX (BIGTIME & EPIC)' : (boxType === 'box150' ? '150BOX (CROSS EPIC)' : '30BOX (CROSS HIGHLIGHT)'));
 
     const poolIds = (window.GACHA_POOLS && window.GACHA_POOLS[boxType]) ? window.GACHA_POOLS[boxType] : [];
     const pickupPlayers = poolIds.map(id => window.GameData.getPlayerById(id));
@@ -392,20 +405,29 @@ window.GameMenu = {
     this.root.innerHTML = `
       ${this.topBarHtml(label, true)}
       <div style="flex:1; display:flex; flex-direction:column; padding:16px; gap:12px; overflow-y:auto;">
-        <div style="text-align:center; padding:14px; border-radius:14px; background:rgba(15,23,42,0.85); border:1px solid #334155;">
+        <div style="text-align:center; padding:14px; border-radius:14px; background:rgba(15,23,42,0.85); border:1px solid ${isNY ? '#ef4444' : '#334155'};">
           <div style="font-size:32px; font-weight:900; color:#facc15;">残り ${box.remaining} 体</div>
           <div style="font-size:14px; color:#cbd5e1; margin-top:4px;">アタリ枠 残り <b style="color:#38bdf8;">${box.hitsRemaining}</b> 体</div>
         </div>
 
         ${pickupPlayers.length > 0 ? `
           <div style="padding:10px 12px; border-radius:12px; background:rgba(15,23,42,0.82); border:1px solid rgba(250,204,21,0.35);">
-            <div style="font-size:12px; font-weight:900; color:#fde047; margin-bottom:6px;">★ 当たり枠ピックアップ（${pickupPlayers.length}名）</div>
+            <div style="font-size:12px; font-weight:900; color:#fde047; margin-bottom:6px;">
+              ${isNY ? `★ 当たり枠：シークレット（${pickupPlayers.length}名）` : `★ 当たり枠ピックアップ（${pickupPlayers.length}名）`}
+            </div>
             <div style="display:flex; flex-wrap:wrap; gap:6px;">
-              ${pickupPlayers.map(pl => `
-                <div style="font-size:11px; font-weight:800; padding:4px 10px; border-radius:999px; background:rgba(30,41,59,0.95); border:1px solid #facc15; color:#fff;">
-                  ${pl.name} <span style="color:#38bdf8;">(${this.formatRoleLabel(pl.role)} / ${pl.height}cm)</span>
-                </div>
-              `).join('')}
+              ${isNY
+                ? pickupPlayers.map(() => `
+                  <div style="font-size:11px; font-weight:900; padding:4px 12px; border-radius:999px; background:rgba(69,10,10,0.9); border:1px solid #ef4444; color:#fde047;">
+                    ？？？ <span style="color:#fca5a5;">(SECRET)</span>
+                  </div>
+                `).join('')
+                : pickupPlayers.map(pl => `
+                  <div style="font-size:11px; font-weight:800; padding:4px 10px; border-radius:999px; background:rgba(30,41,59,0.95); border:1px solid #facc15; color:#fff;">
+                    ${pl.name} <span style="color:#38bdf8;">(${this.formatRoleLabel(pl.role)} / ${pl.height}cm)</span>
+                  </div>
+                `).join('')
+              }
             </div>
           </div>
         ` : ''}
@@ -417,11 +439,13 @@ window.GameMenu = {
           <button id="pull-t1" ${t1 > 0 ? '' : 'disabled'} style="padding:13px; border-radius:12px; border:none; background:${t1 > 0 ? '#0284c7' : '#334155'}; color:#fff; font-size:14px; font-weight:900; cursor:${t1 > 0 ? 'pointer' : 'not-allowed'};">
             🎫 単発チケ (${t1})
           </button>
-          <button id="pull-t10" ${t10 > 0 ? '' : 'disabled'} style="padding:13px; border-radius:12px; border:none; background:${t10 > 0 ? '#9333ea' : '#334155'}; color:#fff; font-size:14px; font-weight:900; cursor:${t10 > 0 ? 'pointer' : 'not-allowed'};">
-            💎 10連チケ (${t10})
+          <button id="pull-t10" ${(isNY ? t1 >= 5 : t10 > 0) ? '' : 'disabled'} style="padding:13px; border-radius:12px; border:none; background:${(isNY ? t1 >= 5 : t10 > 0) ? '#9333ea' : '#334155'}; color:#fff; font-size:14px; font-weight:900; cursor:${(isNY ? t1 >= 5 : t10 > 0) ? 'pointer' : 'not-allowed'};">
+            ${isNY ? `🎫 10連 (チケ5枚 / 所持${t1})` : `💎 10連チケ (${t10})`}
           </button>
-          <button id="pull-1" style="padding:13px; border-radius:12px; border:none; background:#0ea5e9; color:#fff; font-size:14px; font-weight:900; cursor:pointer;">単発 (100)</button>
-          <button id="pull-10" style="padding:13px; border-radius:12px; border:none; background:linear-gradient(90deg,#f59e0b,#ef4444); color:#fff; font-size:14px; font-weight:900; cursor:pointer;">10連 (${cost10})</button>
+          <button id="pull-1" style="padding:13px; border-radius:12px; border:none; background:#0ea5e9; color:#fff; font-size:14px; font-weight:900; cursor:pointer;">単発 (${cost1})</button>
+          <button id="pull-10" style="padding:13px; border-radius:12px; border:none; background:${(isNY && box.first10Free) ? 'linear-gradient(90deg,#22c55e,#16a34a)' : 'linear-gradient(90deg,#f59e0b,#ef4444)'}; color:#fff; font-size:14px; font-weight:900; cursor:pointer;">
+            ${(isNY && box.first10Free) ? '初回10連 無料!!' : `10連 (${cost10})`}
+          </button>
         </div>
         <div id="gacha-result-area"></div>
       </div>
@@ -459,7 +483,13 @@ window.GameMenu = {
 
     document.getElementById('pull-free').addEventListener('click', () => { if (freeReady) doPull(1, true, false); });
     document.getElementById('pull-t1').addEventListener('click', () => { if (t1 > 0) doPull(1, false, true); });
-    document.getElementById('pull-t10').addEventListener('click', () => { if (t10 > 0) doPull(10, false, true); });
+    document.getElementById('pull-t10').addEventListener('click', () => {
+      if (isNY) {
+        if (t1 >= 5) doPull(10, false, true);
+      } else {
+        if (t10 > 0) doPull(10, false, true);
+      }
+    });
     document.getElementById('pull-1').addEventListener('click', () => doPull(1, false, false));
     document.getElementById('pull-10').addEventListener('click', () => doPull(10, false, false));
   },
