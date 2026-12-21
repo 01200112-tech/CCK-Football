@@ -1,11 +1,12 @@
 // =========================================================
-// data/game_data.js（seasonIdリセット・チケット制・8勝ダブルアップロードマップ・30分300コイン完全版）
+// data/game_data.js（年末年始SP 200BOX・ペレ/シーマン/ネスタ/ヴァラン/ハキミ・シークレット対応 完全版）
 // =========================================================
 
 window.GAME_STORAGE_KEY = 'cck_football_save_v1';
 
-// ★ガチャシーズンID（ここを変えると新ガチャとして残り数・当たり枠・割引が自動リセット！）
+// ★ガチャシーズンID
 window.CURRENT_BOX_SEASONS = {
+  box200: 'newyear_2027_200',
   box250: 'cross_meta_v1_250',
   box150: 'cross_meta_v1_150',
   box30:  'cross_meta_v1_30'
@@ -36,6 +37,35 @@ window.normalizeRole = function (role) {
 };
 
 window.MASTER_PLAYERS = [
+  // =========================================================
+  // ⚡ 年末年始スペシャル 200BOX 当たり枠（シークレット5体：ペレ・シーマン・ネスタ・ヴァラン・ハキミ）
+  // =========================================================
+  {
+    id: 'bt_pele', name: 'PELE (NY BT)', role: 'cf', positionDuet: ['cf', 'omf', 'lw', 'rw'], rarity: 'BIGTIME', height: 173, weight: 70,
+    skills: ['blitz_curve', 'aerial_king'],
+    stats: { speed: 99, shoot: 101, pass: 94, passAcc: 93, dribble: 103, heading: 92, defense: 60, stamina: 96 }
+  },
+  {
+    id: 'ep_seaman', name: 'D. SEAMAN', role: 'gk', positionDuet: ['gk'], rarity: 'EPIC', height: 193, weight: 92,
+    skills: [],
+    stats: { speed: 70, shoot: 62, pass: 88, passAcc: 86, dribble: 66, heading: 68, defense: 99, stamina: 88 }
+  },
+  {
+    id: 'ep_nesta', name: 'A. NESTA', role: 'cb', positionDuet: ['cb'], rarity: 'EPIC', height: 187, weight: 79,
+    skills: ['aerial_king'],
+    stats: { speed: 88, shoot: 68, pass: 82, passAcc: 82, dribble: 76, heading: 95, defense: 99, stamina: 94 }
+  },
+  {
+    id: 'ep_varane', name: 'R. VARANE', role: 'cb', positionDuet: ['cb'], rarity: 'EPIC', height: 191, weight: 81,
+    skills: ['aerial_king'],
+    stats: { speed: 92, shoot: 65, pass: 80, passAcc: 80, dribble: 74, heading: 94, defense: 97, stamina: 92 }
+  },
+  {
+    id: 'ep_hakimi', name: 'A. HAKIMI', role: 'rb', positionDuet: ['rb', 'rmf', 'rw'], rarity: 'EPIC', height: 181, weight: 73,
+    skills: ['pinpoint_cross'],
+    stats: { speed: 98, shoot: 80, pass: 90, passAcc: 90, dribble: 91, heading: 76, defense: 88, stamina: 97 }
+  },
+
   // =========================================================
   // 250BOX 当たり枠（7人）
   // =========================================================
@@ -139,6 +169,7 @@ window.MASTER_PLAYERS = [
 
 // 各BOX専用の当たり選手プール
 window.GACHA_POOLS = {
+  box200: ['bt_pele', 'ep_seaman', 'ep_nesta', 'ep_varane', 'ep_hakimi'],
   box250: ['bt_lahm', 'bt_carlos_x', 'ep_ueda', 'ep_koller', 'ep_beckham', 'bt_cr7', 'ep_neuer'],
   box150: ['ep_taa', 'ep_kostic', 'ep_kluivert'],
   box30:  ['hl_sane']
@@ -160,6 +191,7 @@ window.GameData = {
       lastEventCoinAt: 0,
       missionPoints: 0,
       missionClaimed: false,
+      box200: { seasonId: window.CURRENT_BOX_SEASONS.box200, remaining: 200, hitsRemaining: 5, first10Free: true },
       box250: { seasonId: window.CURRENT_BOX_SEASONS.box250, remaining: 250, hitsRemaining: 7, first10Discount: true, resetAt: Date.now() + 7 * 86400000 },
       box150: { seasonId: window.CURRENT_BOX_SEASONS.box150, remaining: 150, hitsRemaining: 3, resetAt: Date.now() + 5 * 86400000 },
       box30:  { seasonId: window.CURRENT_BOX_SEASONS.box30,  remaining: 30,  hitsRemaining: 1 },
@@ -207,6 +239,9 @@ window.GameData = {
     const now = Date.now();
     const seasons = window.CURRENT_BOX_SEASONS;
 
+    if (!this.save.box200 || this.save.box200.seasonId !== seasons.box200) {
+      this.save.box200 = { seasonId: seasons.box200, remaining: 200, hitsRemaining: 5, first10Free: true };
+    }
     if (!this.save.box250 || this.save.box250.seasonId !== seasons.box250 || now >= this.save.box250.resetAt) {
       this.save.box250 = { seasonId: seasons.box250, remaining: 250, hitsRemaining: 7, first10Discount: true, resetAt: now + 7 * 86400000 };
     }
@@ -254,8 +289,8 @@ window.GameData = {
     if (st <= 4) return 1.0;
     if (st === 5) return 1.12;
     if (st === 6) return 1.18;
-    if (st === 7) return 1.28; // 異次元
-    return 1.38;               // 神域（FINAL BOSS）
+    if (st === 7) return 1.28;
+    return 1.38;
   },
 
   getAwayTeamByRoadmapStage(stage = 1) {
@@ -265,7 +300,6 @@ window.GameData = {
     if (st === 2) return this.getAwayTeamByDivision(4);
     if (st === 3) return this.getAwayTeamByDivision(2);
     if (st === 4) return this.getAwayTeamByDivision(1);
-    // 5〜8勝目は最強オールスター
     return [
       'ep_neuer', 'bt_carlos_x', 'hl_vvd', 'ep_maldini', 'bt_lahm',
       'ep_vieira', 'ep_pirlo', 'ep_taa', 'ep_beckham', 'bt_messi', 'bt_cr7'
@@ -456,16 +490,21 @@ window.GameData = {
     return `${m}:${String(s).padStart(2, '0')}`;
   },
 
-  // ★チケット対応版 pullGacha
+  // ★box200（初回10連無料・以降500コイン・チケ5枚）対応版 pullGacha
   pullGacha(boxType, count, isFree = false, useTicket = false) {
     const box = this.save[boxType];
     if (!box || box.remaining < count) return { error: 'BOXの残りが足りません' };
 
     let cost = 0;
-    if (isFree) {
+    if (boxType === 'box200' && count === 10 && box.first10Free && !useTicket) {
+      box.first10Free = false;
+    } else if (isFree) {
       this.save.lastFreeSingleAt = Date.now();
     } else if (useTicket) {
-      if (count === 10) {
+      if (boxType === 'box200' && count === 10) {
+        if ((this.save.gachaTickets || 0) < 5) return { error: 'ガチャチケットが足りません（10連必要: 5枚）' };
+        this.save.gachaTickets -= 5;
+      } else if (count === 10) {
         if ((this.save.ticket10s || 0) < 1) return { error: '10連チケットがありません' };
         this.save.ticket10s -= 1;
       } else {
@@ -474,9 +513,10 @@ window.GameData = {
       }
     } else {
       if (count === 10) {
-        cost = (boxType === 'box250' && box.first10Discount) ? 500 : 900;
+        if (boxType === 'box200') cost = 500;
+        else cost = (boxType === 'box250' && box.first10Discount) ? 500 : 900;
       } else {
-        cost = 100;
+        cost = boxType === 'box200' ? 50 : 100;
       }
       if (this.save.coins < cost) return { error: `コインが足りません（必要: ${cost}）` };
       this.save.coins -= cost;
