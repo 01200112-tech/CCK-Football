@@ -1,5 +1,5 @@
 // =========================================================
-// engine/physics3d.js（コート1.2倍拡大・カーブ修正・ゴール拡大・完全版）
+// engine/physics3d.js（コート1.2倍拡大・カーブ修正・ゴール拡大・後ろ寄せ密着対応）
 // =========================================================
 
 window.PITCH_CONST = {
@@ -204,7 +204,8 @@ window.PhysicsEngine = {
   },
 
   resolvePlayerCollisions(players) {
-    const minDist = 0.92;
+    // ★後ろからの奪取時に体を密着させられるよう 0.92 -> 0.78 に調整
+    const minDist = 0.78;
     const n = players.length;
 
     for (let i = 0; i < n; i++) {
