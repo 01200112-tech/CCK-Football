@@ -962,6 +962,7 @@ const GameApp = {
   },
 
   // ★インターセプト範囲＆通常ピックアップ範囲を弱体化（パスが通りやすく）
+  // ★インターセプト範囲＆通常ピックアップ範囲（後ろからの奪取にもギリギリ届くように調整）
   checkLooseBallPickup() {
     if (this.ball.owner || this.ball.kickIgnoreTimer > 0 || this.ball.inGoalNet) return;
 
@@ -987,9 +988,8 @@ const GameApp = {
       if (this.ball.y > 1.85) continue;
       const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
 
-      // ★相手パスへのインターセプト補正を大幅に下げ、ピックアップ範囲も縮小
-      const interceptBonus = (isOpponentPass(p) && this.ball.y < 1.15) ? (p.isMatchUp ? 0.15 : 0.05) : 0;
-      const baseRange = (p.isMatchUp ? 1.48 : 1.32) * (0.85 + defScale * 0.12) + interceptBonus;
+      const interceptBonus = (isOpponentPass(p) && this.ball.y < 1.15) ? (p.isMatchUp ? 0.22 : 0.08) : 0;
+      const baseRange = (p.isMatchUp ? 1.62 : 1.40) * (0.85 + defScale * 0.14) + interceptBonus;
       const pickupRange = isHardShot ? baseRange * 0.42 : baseRange;
       const d = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
       if (d < pickupRange && d < bestD) { bestD = d; closest = p; }
@@ -1120,13 +1120,18 @@ const GameApp = {
           targetVx = (inp.x * moveSpd * 0.88 + assistVx) * 0.62;
           targetVz = (inp.z * moveSpd * 0.88 + assistVz) * 0.62;
 
-          // ★プレイヤー操作マッチアップ奪取範囲も約28%弱体化（1.35 -> 0.98）
+          // ★後ろ向きの保持者でもギリギリ届くように、ボール距離と保持者本体距離の両方で判定！
           const defScale = (this.activePlayer.phys && this.activePlayer.phys.defenseScale) ? this.activePlayer.phys.defenseScale : 1.0;
           const ownerShield = (this.ball.owner && this.ball.owner.phys && this.ball.owner.phys.dribbleShield)
             ? this.ball.owner.phys.dribbleShield
             : 1.0;
-          const stealRange = (0.98 + Math.max(0, defScale - 1.0) * 0.75) / Math.max(0.75, ownerShield);
-          if (this.ball.owner && this.ball.owner.team === 'away' && bDist < stealRange) {
+          const stealRange = (1.32 + Math.max(0, defScale - 1.0) * 0.75) / Math.max(0.78, ownerShield);
+          const oDist = this.ball.owner
+            ? Math.hypot(this.ball.owner.x - this.activePlayer.x, this.ball.owner.z - this.activePlayer.z)
+            : 999;
+          const bodyStealRange = 1.18 / Math.max(0.82, ownerShield);
+
+          if (this.ball.owner && this.ball.owner.team === 'away' && (bDist < stealRange || oDist < bodyStealRange)) {
             const prevOwner = this.ball.owner;
             prevOwner.stealCooldown = 1.1;
             this.ball.owner = this.activePlayer;
