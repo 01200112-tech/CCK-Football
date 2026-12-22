@@ -1,5 +1,5 @@
 // =========================================================
-// engine/ai_tactics.js（守備弱体化＆ロードマップ5段階〜異次元AI完全版）
+// engine/ai_tactics.js（後ろからの奪取範囲調整＆ロードマップ5段階〜異次元AI完全版）
 // =========================================================
 
 window.AITactics = {
@@ -157,7 +157,7 @@ window.AITactics = {
   },
 
   // ---------------------------------------------------------
-  // 移動・スライディング物理＆奪取判定（★奪取範囲を全体的に弱体化）
+  // 移動・スライディング物理＆奪取判定（★後ろからの奪取にギリギリ届くように調整）
   // ---------------------------------------------------------
   steerPlayer(p, targetVx, targetVz, dt, ball = null) {
     const P = window.PITCH_CONST;
@@ -185,17 +185,18 @@ window.AITactics = {
       p.slideVx *= Math.pow(0.28, dt);
       p.slideVz *= Math.pow(0.28, dt);
 
-      // ★スライディング奪取範囲を約30%弱体化（1.32 -> 0.92）
+      // ★スライディング奪取範囲を後ろからでもギリギリ届くように調整（0.92 -> 1.18）
       const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
       const defBonus = Math.max(0, defScale - 1.0);
       const ownerShield = (ball && ball.owner && ball.owner.phys && ball.owner.phys.dribbleShield)
         ? ball.owner.phys.dribbleShield
         : 1.0;
-      const slideStealRange = (0.92 + defBonus * 1.15) / Math.max(0.75, ownerShield);
+      const slideStealRange = (1.18 + defBonus * 1.15) / Math.max(0.78, ownerShield);
 
       if (ball && ball.owner && ball.owner.team !== p.team) {
         const d = Math.hypot(ball.x - p.x, ball.z - p.z);
-        if (d < slideStealRange) {
+        const od = Math.hypot(ball.owner.x - p.x, ball.owner.z - p.z);
+        if (d < slideStealRange || od < 1.12) {
           const prevOwner = ball.owner;
           prevOwner.stealCooldown = 1.15;
           ball.owner = p;
@@ -525,14 +526,17 @@ window.AITactics = {
           this.steerPlayer(p, (dx / d) * maxSpd * 1.20, (dz / d) * maxSpd * 1.20, dt, ball);
         }
 
-        // ★マッチアップ＆プレス奪取範囲を全体的に約30%弱体化（1.62/1.26 -> 1.15/0.88）
+        // ★後ろ向き保持者にもギリギリ届くように、ボール距離と保持者本体距離の両方で判定！
         const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
         const ownerShield = (ball.owner && ball.owner.phys && ball.owner.phys.dribbleShield)
           ? ball.owner.phys.dribbleShield
           : 1.0;
         const canSteal = !(p.stealCooldown > 0) && ball.owner && ball.owner.team === 'home' && !(ball.owner.slideTimer > 0);
-        const stealRange = ((p.isMatchUp ? 1.15 : 0.88) * (0.9 + Math.max(0, defScale - 1.0) * 0.45)) / Math.max(0.75, ownerShield);
-        if (canSteal && d < stealRange) {
+        const stealRange = ((p.isMatchUp ? 1.42 : 1.18) * (0.9 + Math.max(0, defScale - 1.0) * 0.45)) / Math.max(0.78, ownerShield);
+        const oDist = ball.owner ? Math.hypot(ball.owner.x - p.x, ball.owner.z - p.z) : 999;
+        const bodyStealRange = 1.16 / Math.max(0.82, ownerShield);
+
+        if (canSteal && (d < stealRange || oDist < bodyStealRange)) {
           ball.owner.stealCooldown = 1.1;
           ball.owner = p;
           ball.vx = 0;
