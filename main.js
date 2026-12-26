@@ -1,11 +1,11 @@
 // =========================================================
-// main.js（超大型アプデ完全版：3大フェイント・体の向き・能力値ドリブル・守備慣性）
+// main.js（完全版：画面揺れゼロ・滑らかドリブル・3大フェイント・起動コード付き）
 // ・ダブルタッチ（DASH進行方向フリック → 左スティック進行方向フリック）
 // ・チョップタッチ（DASH長押し中 → 左スティックフリック）
 // ・シュートキャンセル（シュートチャージ中 → 左スティックフリック）
-// ・体の向きによるシュート／パスの角度ペナルティ
-// ・守備ダッシュ慣性（急反転しづらくし、1対1で抜ける駆け引きを強化）
-// ・能力値連動ドリブル（runCycleに合わせたタッチ＆転がり）
+// ・体の向きによるシュート角度ペナルティ
+// ・守備ダッシュ慣性
+// ・滑らか・体ごと運ぶドリブル（画面揺れ原因のsin波を完全削除）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -43,7 +43,6 @@ const GameApp = {
   touchMatchUp: false,
   lastControlMode: null,
 
-  // ★3大フェイント用ステート
   feintState: {
     dashFlickTimer: 0,
     dashFlickDirX: 0,
@@ -141,7 +140,6 @@ const GameApp = {
     }
   },
 
-  // ★近くの守備選手にフェイントの「逆を突かれた硬直」を与える
   stunNearbyDefenders(attacker, radius = 4.2, stunSec = 0.28) {
     const foes = attacker.team === 'home' ? this.awayPlayers : this.homePlayers;
     for (let i = 0; i < foes.length; i++) {
@@ -156,7 +154,6 @@ const GameApp = {
     }
   },
 
-  // ★1. ダブルタッチ
   triggerDoubleTouch(p, fx, fz) {
     if (!p || p.feintTimer > 0) return;
     p.feintTimer = 0.26;
@@ -176,7 +173,6 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playBounce(2.2);
   },
 
-  // ★2. チョップタッチ
   triggerChopTouch(p, fx, fz) {
     if (!p || p.feintTimer > 0) return;
     p.feintTimer = 0.22;
@@ -195,7 +191,6 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playBounce(1.8);
   },
 
-  // ★3. シュートキャンセル
   triggerShootCancel(p, fx, fz) {
     if (!p) return;
     p.feintTimer = 0.24;
@@ -214,7 +209,6 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playBounce(1.5);
   },
 
-  // ★左スティックのフリック判定 → 3大フェイントへ振り分け
   onLeftStickFlick(fx, fz) {
     if (this.state !== 'playing' || !this.activePlayer) return;
     const p = this.activePlayer;
@@ -224,7 +218,6 @@ const GameApp = {
     if (now - this.feintState.lastLeftFlickTime < 260) return;
     this.feintState.lastLeftFlickTime = now;
 
-    // 1. シュートキャンセル（シュートチャージ中に左手フリック）
     if (this.chargeState.active && (this.chargeState.type === 'shoot' || this.chargeState.type === 'curve')) {
       this.resetCharge();
       this.pendingAction = null;
@@ -232,7 +225,6 @@ const GameApp = {
       return;
     }
 
-    // 2. ダブルタッチ（DASHを進行方向にフリックした後、左スティックも進行方向にフリック）
     if (this.feintState.dashFlickTimer > 0) {
       const fDot = fx * p.facingX + fz * p.facingZ;
       if (fDot > 0.35) {
@@ -242,7 +234,6 @@ const GameApp = {
       }
     }
 
-    // 3. チョップタッチ（DASH長押し中に左スティックをフリック）
     if (this.touchDash || this.keys['ShiftLeft'] || this.keys['ShiftRight']) {
       this.triggerChopTouch(p, fx, fz);
     }
@@ -290,7 +281,6 @@ const GameApp = {
         const nz = dy / maxR;
         const mag = Math.hypot(nx, nz);
 
-        // ★素早い倒し込み・方向転換をフリックとして検出
         const deltaMag = Math.hypot(nx - this.feintState.prevStickX, nz - this.feintState.prevStickZ);
         if (mag > 0.62 && (this.feintState.prevStickMag < 0.38 || deltaMag > 0.72)) {
           this.onLeftStickFlick(nx / mag, nz / mag);
@@ -440,7 +430,6 @@ const GameApp = {
       btnShoot.addEventListener('pointercancel', () => { btnShoot.classList.remove('pressed'); this.resetCharge(); });
     }
 
-    // ★DASHボタン：長押しダッシュ ＋ 進行方向フリックでダブルタッチ受付開始
     const btnDash = document.getElementById('btn-dash');
     if (btnDash) {
       btnDash.addEventListener('pointerdown', (e) => {
@@ -1054,18 +1043,15 @@ const GameApp = {
     else if (inp.z > 0.2) targetZ = halfGW * 0.75;
     else targetZ = p.z >= 0 ? -halfGW * 0.72 : halfGW * 0.72;
 
-    // ★体の向きとゴール方向の角度ペナルティ（後ろ向きシュートは威力・精度ダウン）
     const gdx = goalX - p.x;
     const gdz = targetZ - p.z;
     const gDist = Math.max(0.1, Math.hypot(gdx, gdz));
     const facingDot = (p.facingX * gdx + p.facingZ * gdz) / gDist;
     let bodyPowerMult = 1.0;
     if (facingDot < 0.0) {
-      // ほぼ真後ろ〜斜め後ろ向き
       bodyPowerMult = 0.52;
       targetZ += (Math.random() - 0.5) * 6.5;
     } else if (facingDot < 0.45) {
-      // 真横付近
       bodyPowerMult = 0.80;
       targetZ += (Math.random() - 0.5) * 2.2;
     }
@@ -1178,35 +1164,25 @@ const GameApp = {
     }
   },
 
-  // ★能力値連動ドリブル（ただの走りから脱却）
+  // ★滑らか・体ごと運ぶドリブル（画面揺れ・ブルブル震えなし）
   updateBallAttachment() {
     const owner = this.ball.owner;
     if (!owner) return;
 
     const spd = Math.hypot(owner.vx || 0, owner.vz || 0);
-    const isMoving = spd > 0.6;
+    const isMoving = spd > 0.4;
     const baseDrib = (owner.phys && owner.phys.dribbleSpeed) ? owner.phys.dribbleSpeed : 7.5;
-    const isDash = isMoving && spd > baseDrib * 1.05;
+    const speedRatio = Math.min(1.0, spd / Math.max(1.0, baseDrib));
 
-    const touchWave = isMoving ? Math.abs(Math.sin((owner.runCycle || 0) * 1.35)) : 0;
-    const baseOffset = 0.62;
-    const pushDist = isDash ? 0.68 : (isMoving ? 0.34 : 0.0);
-    const offset = baseOffset + touchWave * pushDist;
+    const offset = isMoving ? (0.58 + speedRatio * 0.47) : 0.58;
+    const targetX = owner.x + owner.facingX * offset;
+    const targetZ = owner.z + owner.facingZ * offset;
 
-    const sideWave = isMoving ? Math.sin((owner.runCycle || 0) * 0.68) * 0.14 : 0;
-    const sideX = -owner.facingZ * sideWave;
-    const sideZ = owner.facingX * sideWave;
-
-    const targetX = owner.x + owner.facingX * offset + sideX;
-    const targetZ = owner.z + owner.facingZ * offset + sideZ;
-
-    this.ball.x += (targetX - this.ball.x) * 0.45;
-    this.ball.z += (targetZ - this.ball.z) * 0.45;
-    this.ball.y = window.PITCH_CONST.BALL_R + (isMoving ? touchWave * 0.05 : 0);
-
-    if (isMoving) {
-      this.ball.spinX = spd * 0.4;
-    }
+    const follow = 0.28;
+    this.ball.x += (targetX - this.ball.x) * follow;
+    this.ball.z += (targetZ - this.ball.z) * follow;
+    this.ball.y = window.PITCH_CONST.BALL_R;
+    this.ball.spinX = isMoving ? spd * 0.55 : 0;
   },
 
   executePendingAction(p) {
@@ -1373,14 +1349,12 @@ const GameApp = {
         let targetVx = inp.x * moveSpd * (isDash ? 1.22 : 0.96);
         let targetVz = inp.z * moveSpd * (isDash ? 1.22 : 0.96);
 
-        // ★守備ダッシュ時の慣性（急反転しづらくして、フェイントや切り返しで抜ける）
         if (!attackingNow && isDash && inp.moving) {
           targetVx = p.vx * 0.62 + targetVx * 0.38;
           targetVz = p.vz * 0.62 + targetVz * 0.38;
         }
 
         if (p.feintTimer > 0) {
-          // フェイント発動中は加速方向を維持してキレを出す
           targetVx = p.vx;
           targetVz = p.vz;
         } else if (this.chargeState.active && hasBall) {
@@ -1476,6 +1450,7 @@ const GameApp = {
     requestAnimationFrame((t) => this.loop(t));
   }
 };
+
 window.addEventListener('DOMContentLoaded', () => {
   GameApp.init();
 });
