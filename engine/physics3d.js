@@ -1,7 +1,7 @@
 // =========================================================
-// engine/physics3d.js（超大型アプデ完全版）
+// engine/physics3d.js（ブリッツカーブ縦落ち＆横カーブ物理修正・完全版）
+// ・トップスピンの叩きつけすぎを修正し、理想の放物線→急落下を実現
 // ・エフェクトなし・物理軌道と威力で特殊スキルを体感
-// ・ブリッツカーブ / エッジクロス（急落下＆強カーブ強化）
 // ・ロースクリーマー（地を這う超高速＆低摩擦グラウンダー対応）
 // ・パワータックル吹っ飛び時の衝突引っかかり軽減
 // =========================================================
@@ -20,7 +20,8 @@ window.PITCH_CONST = {
 window.PHYSICS_CONST = {
   GRAVITY: 9.81 * 1.35,
   AIR_DRAG: 0.011,
-  MAGNUS_COEFF: 0.34, // カーブ・縦落ちのキレを向上
+  MAGNUS_COEFF: 0.34, // カーブのキレ
+  TOPSPIN_COEFF: 0.085, // ★縦落ち専用係数（叩きつけすぎ防止）
   GRASS_BOUNCE: 0.58,
   GRASS_FRICTION: 0.84,
   ROLL_DRAG: 0.66,
@@ -88,8 +89,8 @@ window.PhysicsEngine = {
       ball.vz *= factor;
     }
 
-    // 2. マグヌス効果（高速でもしっかり曲がり、縦に鋭く落ちる）
-    const inAir = ball.y > P.BALL_R + 0.03;
+    // 2. マグヌス効果（横カーブ＋綺麗な放物線からの急落下）
+    const inAir = ball.y > P.BALL_R + 0.02;
     if (inAir && speed > 1.0) {
       const effSpeed = Math.min(46, speed);
       const nx = ball.vx / speed;
@@ -98,8 +99,11 @@ window.PhysicsEngine = {
       ball.vx += -nz * magnusForce;
       ball.vz += nx * magnusForce;
 
+      // ★縦落ち（トップスピン）は専用係数で調整し、打ち上げ直後の叩きつけを防止
+      // 最高点付近〜下降中（vyが小さい時）に強く落ちることで本物のブリッツカーブ軌道になる
+      const dropPhase = ball.vy < 2.2 ? 1.45 : 0.45;
       const horizSpeed = Math.min(46, Math.hypot(ball.vx, ball.vz));
-      ball.vy -= ball.spinX * horizSpeed * (C.MAGNUS_COEFF * 0.58) * dt;
+      ball.vy -= ball.spinX * horizSpeed * C.TOPSPIN_COEFF * dropPhase * dt;
     }
 
     // 3. 重力
@@ -217,12 +221,11 @@ window.PhysicsEngine = {
 
     const curlMult = (kicker && kicker.phys) ? kicker.phys.curlPower : 1.0;
     ball.spinY = curve * curlMult * 1.65;
-    ball.spinX = topSpin * 1.75;
+    ball.spinX = topSpin * 1.35;
     ball.spinZ = 0;
   },
 
   resolvePlayerCollisions(players) {
-    // 後ろからの奪取時に体を密着させられるよう 0.78
     const minDist = 0.78;
     const n = players.length;
 
@@ -245,7 +248,6 @@ window.PhysicsEngine = {
           let pushA = strB / total;
           let pushB = strA / total;
 
-          // パワータックル等で吹き飛んでいる最中は衝突の押し返しを軽くする
           if (a.fallTimer > 0 && !(b.fallTimer > 0)) { pushA = 0.85; pushB = 0.15; }
           else if (b.fallTimer > 0 && !(a.fallTimer > 0)) { pushA = 0.15; pushB = 0.85; }
 
