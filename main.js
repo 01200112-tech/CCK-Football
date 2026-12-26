@@ -1,5 +1,6 @@
 // =========================================================
-// main.js（超大型アプデ完全版）
+// main.js（超大型アプデ完全版：新3モード対応）
+// ・新3モード：3vs3 ストリート / ボスラッシュ / 1on1 キング 完全実装
 // ・特殊スキル8種すべてを物理＆ロジックで完全配線（エフェクトなし）
 // ・ブリッツカーブ大幅強化 / ロースクリーマー / エッジクロス
 // ・パワータックル / シクレスダッシュ（守備限定） / モメンタムドリブル
@@ -420,7 +421,6 @@ const GameApp = {
     }
   },
 
-  // ★バレットヘッド：届く高さ・範囲を大幅強化
   canDoHeader(p) {
     if (!p || this.ball.owner || this.ball.inGoalNet) return false;
     const isBullet = this.hasSkill(p, 'bullet_head');
@@ -431,7 +431,6 @@ const GameApp = {
     return dist < (4.8 + Math.max(0, reach * 0.8) + (isBullet ? 1.45 : 0));
   },
 
-  // ★バレットヘッド：ヘディングの威力と落下速度を強化（エフェクト呼び出しなし）
   doHeaderShoot(p) {
     const P = window.PITCH_CONST;
     const inp = this.getInputDir();
@@ -549,8 +548,17 @@ const GameApp = {
 
     const matchMode = (hasGameData && window.GameData.save.matchMode) ? window.GameData.save.matchMode : 'free';
     const currentDiv = (hasGameData && window.GameData.save.division) ? window.GameData.save.division : 10;
+
     let awayRoster = [];
-    if (hasGameData && matchMode === 'roadmap' && typeof window.GameData.getAwayTeamByRoadmapStage === 'function') {
+    if (matchMode === 'boss' && Array.isArray(window.PLAYER_DB)) {
+      // ★ボスラッシュ：特殊スキル持ちのEPIC / BIGTIMEを優先編成
+      const legends = window.PLAYER_DB.filter(pl => (pl.rarity === 'BIGTIME' || pl.rarity === 'EPIC') && Array.isArray(pl.skills) && pl.skills.length > 0);
+      const others = window.PLAYER_DB.filter(pl => pl.rarity === 'EPIC' || pl.rarity === 'BIGTIME');
+      const pool = legends.length >= 11 ? legends : [...legends, ...others];
+      for (let i = 0; i < 11; i++) {
+        awayRoster.push(pool[i % Math.max(1, pool.length)] || {});
+      }
+    } else if (hasGameData && matchMode === 'roadmap' && typeof window.GameData.getAwayTeamByRoadmapStage === 'function') {
       const stage = window.GameData.save.roadmapActiveStage || 1;
       awayRoster = window.GameData.getAwayTeamByRoadmapStage(stage);
     } else if (hasGameData && typeof window.GameData.getAwayTeamByDivision === 'function') {
@@ -559,7 +567,7 @@ const GameApp = {
       awayRoster = (window.PLAYER_UTILS && window.PLAYER_UTILS.getDefaultTeam) ? window.PLAYER_UTILS.getDefaultTeam('away') : [];
     }
 
-    const SPEED_SCALE = 0.8;
+    const SPEED_SCALE = matchMode === 'street3' ? 0.92 : (matchMode === '1on1' ? 0.90 : 0.8);
     const PITCH_SCALE = 1.2;
 
     const createPlayerObj = (slot, idx, team, roster) => {
@@ -590,16 +598,18 @@ const GameApp = {
         };
       }
 
+      const bossBoost = (!isHome && matchMode === 'boss') ? 1.12 : 1.0;
+
       const phys = {
         ...rawPhys,
-        maxSpeed: rawPhys.maxSpeed * SPEED_SCALE,
-        dribbleSpeed: (rawPhys.dribbleSpeed || rawPhys.maxSpeed) * SPEED_SCALE,
+        maxSpeed: rawPhys.maxSpeed * SPEED_SCALE * bossBoost,
+        dribbleSpeed: (rawPhys.dribbleSpeed || rawPhys.maxSpeed) * SPEED_SCALE * bossBoost,
         dribbleShield: rawPhys.dribbleShield || 1.0,
         passPower: rawPhys.passPower || 1.0,
         passAccuracy: rawPhys.passAccuracy || 0.92,
         headingPower: rawPhys.headingPower || 1.0,
         aerialReach: rawPhys.aerialReach || 0,
-        defenseScale: rawPhys.defenseScale || 1.0,
+        defenseScale: (rawPhys.defenseScale || 1.0) * bossBoost,
         staminaScale: rawPhys.staminaScale || 1.0
       };
 
@@ -640,12 +650,35 @@ const GameApp = {
       };
     };
 
-    this.homePlayers = homeForm.map((slot, i) => createPlayerObj(slot, i, 'home', homeRoster));
-    this.awayPlayers = awayForm.map((slot, i) => createPlayerObj(slot, i, 'away', awayRoster));
+    const fullHome = homeForm.map((slot, i) => createPlayerObj(slot, i, 'home', homeRoster));
+    const fullAway = awayForm.map((slot, i) => createPlayerObj(slot, i, 'away', awayRoster));
+
+    // ★新モードに応じた人数絞り込み
+    if (matchMode === '1on1') {
+      const hGK = fullHome.find(p => p.role === 'gk') || fullHome[0];
+      const hCF = fullHome.find(p => p.role === 'cf') || fullHome[fullHome.length - 1];
+      const aGK = fullAway.find(p => p.role === 'gk') || fullAway[0];
+      const aCF = fullAway.find(p => p.role === 'cf') || fullAway[fullAway.length - 1];
+      this.homePlayers = [hGK, hCF];
+      this.awayPlayers = [aGK, aCF];
+    } else if (matchMode === 'street3') {
+      const pick3 = (arr) => {
+        const gk = arr.find(p => p.role === 'gk') || arr[0];
+        const cf = arr.find(p => p.role === 'cf') || arr[arr.length - 1];
+        const mid = arr.find(p => ['cm', 'cmf', 'dmf', 'omf', 'amf', 'cb'].includes(p.role) && p !== gk && p !== cf) || arr[1];
+        return [gk, mid, cf];
+      };
+      this.homePlayers = pick3(fullHome);
+      this.awayPlayers = pick3(fullAway);
+    } else {
+      this.homePlayers = fullHome;
+      this.awayPlayers = fullAway;
+    }
+
     this.allPlayers = [...this.homePlayers, ...this.awayPlayers];
 
     window.Renderer3D.syncPlayersList(this.allPlayers);
-    this.activePlayer = this.homePlayers.find(p => p.role === 'cf') || this.homePlayers[0];
+    this.activePlayer = this.homePlayers.find(p => p.role === 'cf') || this.homePlayers[this.homePlayers.length - 1] || this.homePlayers[0];
   },
 
   resetKickoff(kickoffTeam = 'home') {
@@ -771,11 +804,13 @@ const GameApp = {
 
     this.setTouchVisible(true);
     window.MatchHUD.show();
-    window.MatchHUD.showBanner('KICK OFF!', 1.2, '#38bdf8');
+    const mode = (window.GameData && window.GameData.save && window.GameData.save.matchMode) ? window.GameData.save.matchMode : 'free';
+    const banner = mode === 'street3' ? '3vs3 KICK OFF!' : (mode === '1on1' ? '1on1 KICK OFF!' : (mode === 'boss' ? 'BOSS MATCH!' : 'KICK OFF!'));
+    const bColor = mode === 'boss' ? '#ef4444' : (mode === '1on1' ? '#c084fc' : (mode === 'street3' ? '#4ade80' : '#38bdf8'));
+    window.MatchHUD.showBanner(banner, 1.2, bColor);
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
-  // ★エッジクロス（edge_cross）：フライパス時に縦に鋭く急落下
   doPlayerPass(p, isThrough, isFly = false, power = 0.5) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
@@ -843,7 +878,6 @@ const GameApp = {
     }
   },
 
-  // ★ブリッツカーブ大幅強化 ＆ ロースクリーマー（low_screamer）実装
   doPlayerShoot(p, isCurve = false, power = 0.6) {
     const P = window.PITCH_CONST;
     const inp = this.getInputDir();
@@ -886,7 +920,6 @@ const GameApp = {
         topSpin = 0.75 + pw * 0.45;
       }
     } else if (hasLowScreamer) {
-      // ★ロースクリーマー：地を這う超威力のグラウンダーシュート
       isLow = true;
       topSpin = 0.1;
       curve = 0;
@@ -999,7 +1032,7 @@ const GameApp = {
 
     for (let i = 0; i < this.allPlayers.length; i++) {
       const p = this.allPlayers[i];
-      if (p.fallTimer > 0) continue; // 転倒・硬直中は拾えない
+      if (p.fallTimer > 0) continue;
       const isGK = p.role === 'gk';
 
       if (isGK) {
@@ -1113,7 +1146,6 @@ const GameApp = {
         const isDash = (this.touchDash || this.keys['ShiftLeft'] || this.keys['ShiftRight']) && inp.moving && this.activePlayer.stamina > 0.05;
         const staScale = (this.activePlayer.phys && this.activePlayer.phys.staminaScale) ? this.activePlayer.phys.staminaScale : 1.0;
 
-        // ★シクレスダッシュ：守備時限定でダッシュのスタミナ消費が激減（0.35倍）
         const isShiclessDef = !attackingNow && this.hasSkill(this.activePlayer, 'shicless_dash');
         const staDrainMult = isShiclessDef ? 0.35 : 1.0;
         if (isDash) this.activePlayer.stamina = Math.max(0, this.activePlayer.stamina - (dt * 0.22 * staDrainMult) / staScale);
@@ -1122,7 +1154,6 @@ const GameApp = {
         const hasBall = this.ball.owner === this.activePlayer;
         this.activePlayer.isMatchUp = !attackingNow && !hasBall && this.touchMatchUp;
 
-        // ★モメンタムドリブル：敵ペナルティエリア内でドリブル速度大幅UP
         const isMomentum = hasBall
           && this.hasSkill(this.activePlayer, 'momentum_dribble')
           && window.AITactics.isInOpponentPenaltyBox(this.activePlayer);
@@ -1158,7 +1189,6 @@ const GameApp = {
           targetVz = (inp.z * moveSpd * 0.88 + assistVz) * 0.62;
 
           const defScale = (this.activePlayer.phys && this.activePlayer.phys.defenseScale) ? this.activePlayer.phys.defenseScale : 1.0;
-          // ★マグネットフィート＆モメンタムドリブルのシールドを反映
           const ownerShield = (this.ball.owner && window.AITactics.getEffectiveDribbleShield)
             ? window.AITactics.getEffectiveDribbleShield(this.ball.owner, this.homePlayers)
             : ((this.ball.owner && this.ball.owner.phys && this.ball.owner.phys.dribbleShield) ? this.ball.owner.phys.dribbleShield : 1.0);
@@ -1170,7 +1200,6 @@ const GameApp = {
 
           if (this.ball.owner && this.ball.owner.team === 'away' && (bDist < stealRange || oDist < bodyStealRange)) {
             const prevOwner = this.ball.owner;
-            // ★パワータックル持ちなら豪快に吹き飛ばし＆0.95s硬直（通常は0.5s硬直）
             if (window.AITactics && window.AITactics.applyStealKnockback) {
               window.AITactics.applyStealKnockback(this.activePlayer, prevOwner);
             } else {
