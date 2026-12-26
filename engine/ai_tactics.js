@@ -1,5 +1,6 @@
 // =========================================================
-// engine/ai_tactics.js（CB・SBライン押し上げ修正＆ストレス解消版）
+// engine/ai_tactics.js（CMF守備参加強化＆CB・SBライン押し上げ版）
+// ・ホーム守備時のCMF/LMF/RMFが中盤に戻ってパスコース遮断＆積極プレス
 // ・ホーム守備時のCB/SBが自陣ゴール前で引きこもらないようにラインを押し上げ
 // ・相手AIの「パス回しすぎ」を解消（ドリブルで仕掛けるように変更）
 // ・特殊スキル連動：パワータックル / マグネットフィート / モメンタムドリブル
@@ -330,7 +331,7 @@ window.AITactics = {
   },
 
   // ---------------------------------------------------------
-  // ホームチーム（★操作していない味方守備陣のライン押し上げ＆マーク強化）
+  // ホームチーム（★CMF守備参加強化＆CB/SBライン押し上げ）
   // ---------------------------------------------------------
   updateHomeAI(homePlayers, awayPlayers, activePlayer, ball, dt) {
     const P = window.PITCH_CONST;
@@ -441,11 +442,12 @@ window.AITactics = {
       } else {
         // ===== ★守備時：ボール位置に合わせてラインを押し上げ＆しっかりマーク =====
         const lineFloor = Math.max(-P.HALF_W + 10, ball.x - 22);
+        const distToBall = Math.hypot(ball.x - p.x, ball.z - p.z);
 
-        if (p === pressHelper && Math.hypot(ball.x - p.x, ball.z - p.z) < 12) {
+        if (p === pressHelper && distToBall < 14) {
           tx = ball.x - 1.5;
           tz = ball.z;
-          runMult = 1.10;
+          runMult = 1.14;
         } else if (r === 'cb') {
           const cbIdx = homeCBs.indexOf(p);
           const markTarget = awayAttackers[cbIdx] || awayAttackers[0];
@@ -482,7 +484,18 @@ window.AITactics = {
           // バイタルエリアを埋めて中央パスコースを遮断
           tx = Math.max(-P.HALF_W + 14, Math.min(-2, ball.x - 6));
           tz = ball.z * 0.45;
-          runMult = 1.08;
+          runMult = 1.10;
+        } else if (r === 'cm' || r === 'cmf' || r === 'lmf' || r === 'rmf') {
+          // ★CMF/LMF/RMFの守備参加を大幅強化：自陣へしっかり戻り、ボール保持者に寄せてパスコースを遮断
+          if (distToBall < 11) {
+            tx = ball.x - 2.2;
+            tz = ball.z;
+            runMult = 1.16;
+          } else {
+            tx = this.clamp(ball.x - 4.5, -P.HALF_W + 14, 14);
+            tz = p.baseZ * 0.52 + ball.z * 0.48;
+            runMult = 1.14;
+          }
         } else {
           tx = Math.max(-P.HALF_W + 18, p.baseX + (ball.x - p.baseX) * 0.28);
           tz = p.baseZ + ball.z * 0.20;
