@@ -1,5 +1,8 @@
 // =========================================================
-// ui/menu.js（年末年始SP 200BOX・シークレット表示・チケット制・8勝ロードマップ完全版）
+// ui/menu.js（超大型アプデ完全版）
+// ・新30BOX / 150BOX / 250BOX 表示更新
+// ・スカッド画面ダブルタップで「特殊スキル・能力値・身長」詳細表示
+// ・年末年始SP 200BOX・チケット制・8勝ロードマップ維持
 // =========================================================
 
 window.GameMenu = {
@@ -9,6 +12,8 @@ window.GameMenu = {
   selectedStarterIdx: null,
   leftDrawer: null,
   duetMode: false,
+  lastTapTime: 0,
+  lastTapIdx: -1,
 
   pitchSlots433: [
     { role: 'gk',  top: 88, left: 50 },
@@ -98,6 +103,105 @@ window.GameMenu = {
     if (this.root) this.root.style.display = 'none';
   },
 
+  // ★選手詳細モーダル（特殊スキル・能力値・身長）
+  showPlayerDetail(player, assignedRole = null) {
+    if (!player) return;
+    const old = document.getElementById('player-detail-modal');
+    if (old) old.remove();
+
+    const st = window.GameData.getEffectiveStats
+      ? window.GameData.getEffectiveStats(player, assignedRole)
+      : (player.stats || {});
+    const isFit = !st.isOutOfPosition;
+    const skills = Array.isArray(player.skills) ? player.skills : [];
+    const labels = window.SKILL_LABELS || {};
+    const duet = Array.isArray(player.positionDuet) && player.positionDuet.length > 0
+      ? player.positionDuet.map(r => this.formatRoleLabel(r)).join(' / ')
+      : this.formatRoleLabel(player.role);
+
+    const rarityColor = player.rarity === 'BIGTIME' ? '#f59e0b'
+      : (player.rarity === 'EPIC' ? '#a855f7'
+      : (player.rarity === 'HIGHLIGHT' ? '#0ea5e9' : '#94a3b8'));
+
+    const statRows = [
+      ['スピード', st.speed ?? 78],
+      ['シュート', st.shoot ?? 78],
+      ['パス威力', st.pass ?? 78],
+      ['パス精度', st.passAcc ?? 78],
+      ['ドリブル', st.dribble ?? 78],
+      ['ヘディング', st.heading ?? 72],
+      ['ディフェンス', st.defense ?? 78],
+      ['スタミナ', st.stamina ?? 78]
+    ];
+
+    const modal = document.createElement('div');
+    modal.id = 'player-detail-modal';
+    modal.style.cssText = `
+      position: fixed; inset: 0; z-index: 60;
+      background: rgba(2,6,23,0.78);
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+    `;
+    modal.innerHTML = `
+      <div style="
+        width: min(94vw, 390px);
+        background: #0f172a;
+        border: 2px solid ${rarityColor};
+        border-radius: 16px;
+        padding: 18px;
+        color: #f8fafc;
+        box-shadow: 0 20px 50px rgba(0,0,0,0.7);
+      ">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+          <div>
+            <div style="font-size:11px; font-weight:900; color:${rarityColor}; letter-spacing:0.08em;">${player.rarity}</div>
+            <div style="font-size:22px; font-weight:900; margin-top:2px;">${player.name}</div>
+            <div style="font-size:12px; color:#cbd5e1; margin-top:4px;">
+              身長 <b style="color:#fde047;">${player.height || 180}cm</b>
+              ／ 体重 ${player.weight || 75}kg
+              ／ 適性: <b style="color:#38bdf8;">${duet}</b>
+            </div>
+            ${!isFit ? `<div style="font-size:11px; font-weight:900; color:#f87171; margin-top:4px;">※現在の配置（${this.formatRoleLabel(assignedRole)}）は適性外（全能力 -15）</div>` : ''}
+          </div>
+          <button id="close-player-detail" style="padding:6px 11px; border-radius:8px; border:1px solid #475569; background:#1e293b; color:#fff; font-weight:900; cursor:pointer;">×</button>
+        </div>
+
+        <div style="margin-top:14px; padding:10px 12px; border-radius:10px; background:rgba(30,41,59,0.9); border:1px solid #334155;">
+          <div style="font-size:12px; font-weight:900; color:#38bdf8; margin-bottom:6px;">特殊スキル</div>
+          ${skills.length > 0
+            ? skills.map(sk => {
+                const info = labels[sk] || { name: sk, desc: '特殊スキル' };
+                return `
+                  <div style="margin-bottom:6px;">
+                    <div style="font-size:13px; font-weight:900; color:#fde047;">・${info.name}</div>
+                    <div style="font-size:11px; color:#cbd5e1; margin-left:10px;">${info.desc}</div>
+                  </div>
+                `;
+              }).join('')
+            : `<div style="font-size:12px; color:#94a3b8;">なし</div>`
+          }
+        </div>
+
+        <div style="margin-top:14px; display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          ${statRows.map(([label, val]) => {
+            const valColor = val >= 98 ? '#fde047' : (val >= 90 ? '#4ade80' : (val >= 80 ? '#38bdf8' : '#e2e8f0'));
+            return `
+              <div style="background:rgba(30,41,59,0.85); border:1px solid #334155; border-radius:8px; padding:7px 10px; display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-size:11px; color:#cbd5e1; font-weight:700;">${label}</span>
+                <span style="font-size:15px; font-weight:900; color:${valColor};">${val}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+    const close = () => modal.remove();
+    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+    document.getElementById('close-player-detail').addEventListener('click', close);
+  },
+
   topBarHtml(title, backBtn = false) {
     const s = window.GameData.save;
     const coins = s.coins;
@@ -142,7 +246,7 @@ window.GameMenu = {
           padding:12px; background:rgba(15,23,42,0.72); min-height:0;
         ">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-shrink:0;">
-            <span style="font-size:14px; font-weight:900; color:#e2e8f0; letter-spacing:0.05em;">GACHA BOX（年末年始SP開催中！）</span>
+            <span style="font-size:14px; font-weight:900; color:#e2e8f0; letter-spacing:0.05em;">GACHA BOX（超大型アプデ記念開催中！）</span>
             <span style="font-size:13px; font-weight:800; color:${freeReady ? '#4ade80' : '#facc15'};">
               20分無料単発: ${freeText}
             </span>
@@ -156,9 +260,9 @@ window.GameMenu = {
               nyBox.first10Free ? '初回10連 無料!' : '10連 500 / チケ5',
               '#ef4444'
             )}
-            ${this.gachaCardHtml('box250', 'BIGTIME & EPIC', `${s.box250.remaining}/250`, '1週間更新・当たり7体', s.box250.first10Discount ? '初回10連 500' : '10連 900', '#f59e0b')}
-            ${this.gachaCardHtml('box150', 'CROSS EPIC BOX', `${s.box150.remaining}/150`, '5日更新・当たり3体', '10連 900', '#a855f7')}
-            ${this.gachaCardHtml('box30', 'CROSS HIGHLIGHT', `${s.box30.remaining}/30`, '常設30BOX・当たり1体', '10連 900', '#0ea5e9')}
+            ${this.gachaCardHtml('box250', 'LEGEND 250 BOX', `${s.box250.remaining}/250`, 'ベッカム＆伝説7体', s.box250.first10Discount ? '初回10連 500' : '10連 900', '#f59e0b')}
+            ${this.gachaCardHtml('box150', 'LEFTY EPIC 150', `${s.box150.remaining}/150`, 'アドリアーノ他・当たり3体', '10連 900', '#a855f7')}
+            ${this.gachaCardHtml('box30', 'HIGHLIGHT 30 BOX', `${s.box30.remaining}/30`, 'プティ・当たり1体', '10連 900', '#0ea5e9')}
           </div>
         </div>
 
@@ -186,7 +290,6 @@ window.GameMenu = {
     document.getElementById('home-btn-mission').addEventListener('click', () => this.renderMission());
   },
 
-  // ミッション画面（30マスボード）
   renderMission() {
     const s = window.GameData.save;
     const pts = Math.min(30, s.missionPoints || 0);
@@ -257,9 +360,8 @@ window.GameMenu = {
             width:min(100%, 380px); padding:15px; border-radius:12px; border:none;
             background:${canClaim ? 'linear-gradient(90deg,#f59e0b,#ef4444)' : '#334155'};
             color:#fff; font-size:18px; font-weight:900; cursor:${canClaim ? 'pointer' : 'not-allowed'};
-            box-shadow:${canClaim ? '0 0 22px rgba(250,204,21,0.55)' : 'none'};
           ">
-            ${claimed ? '無料EPIC 受取済み!' : (canClaim ? '⚡ むりょう EPIC を受け取る！' : `あと ${30 - pts} 試合で無料EPIC!`)}
+            ${claimed ? '無料EPIC 受取済み!' : (canClaim ? '無料 EPIC を受け取る！' : `あと ${30 - pts} 試合で無料EPIC!`)}
           </button>
           <div id="mission-reward-area" style="font-size:14px; font-weight:900; color:#fde047;"></div>
         </div>
@@ -273,20 +375,15 @@ window.GameMenu = {
       claimBtn.addEventListener('click', () => {
         const res = window.GameData.claimMissionEpic();
         if (res.error) { alert(res.error); return; }
-        const fx = document.createElement('div');
-        fx.className = 'lightning-fx';
-        document.body.appendChild(fx);
-        setTimeout(() => fx.remove(), 950);
         this.renderMission();
         const area = document.getElementById('mission-reward-area');
         if (area && res.player) {
-          area.innerHTML = `⚡ ${res.player.rarity}「${res.player.name}」(${this.formatRoleLabel(res.player.role)}) を獲得しました！ ⚡`;
+          area.innerHTML = `${res.player.rarity}「${res.player.name}」(${this.formatRoleLabel(res.player.role)}) を獲得しました！`;
         }
       });
     }
   },
 
-  // ★ダブル・アップ・ロードマップ（8勝制）画面
   renderRoadmap() {
     const s = window.GameData.save;
     const streak = s.roadmapStreak || 0;
@@ -300,7 +397,7 @@ window.GameMenu = {
         <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-radius:14px; background:rgba(15,23,42,0.9); border:2px solid #f59e0b;">
           <div>
             <div style="font-size:16px; font-weight:900; color:#fde047;">連勝するほど報酬が豪華に！負けると0勝にリセット</div>
-            <div style="font-size:12px; color:#cbd5e1; margin-top:2px;">5勝目から<b>最強AI</b>、7〜8勝目は<b>異次元〜神域AI</b>が待ち受ける！</div>
+            <div style="font-size:12px; color:#cbd5e1; margin-top:2px;">5勝目から<b>賢い最強AI</b>、7〜8勝目は<b>異次元〜神域AI</b>が待ち受ける！</div>
           </div>
           <div style="font-size:24px; font-weight:900; color:#38bdf8;">${streak} 連勝中</div>
         </div>
@@ -336,7 +433,6 @@ window.GameMenu = {
             flex:1.4; min-width:220px; padding:16px; border-radius:12px; border:none;
             background:${streak >= 8 ? '#334155' : 'linear-gradient(90deg,#f59e0b,#ef4444)'};
             color:#fff; font-size:18px; font-weight:900; cursor:${streak >= 8 ? 'not-allowed' : 'pointer'};
-            box-shadow:${streak >= 8 ? 'none' : '0 0 20px rgba(245,158,11,0.45)'};
           ">
             ${streak >= 8 ? '全ステージ制覇！報酬を受け取ろう' : `⚔ STAGE ${nextStage} に挑戦！`}
           </button>
@@ -397,10 +493,11 @@ window.GameMenu = {
     const cost10 = isNY ? 500 : ((boxType === 'box250' && box.first10Discount) ? 500 : 900);
     const label = isNY
       ? '⚡ 年末年始スペシャル 200BOX ⚡'
-      : (boxType === 'box250' ? '250BOX (BIGTIME & EPIC)' : (boxType === 'box150' ? '150BOX (CROSS EPIC)' : '30BOX (CROSS HIGHLIGHT)'));
+      : (boxType === 'box250' ? 'LEGEND 250 BOX (ベッカム他)' : (boxType === 'box150' ? 'LEFTY EPIC 150 (アドリアーノ他)' : 'HIGHLIGHT 30 BOX (プティ)'));
 
     const poolIds = (window.GACHA_POOLS && window.GACHA_POOLS[boxType]) ? window.GACHA_POOLS[boxType] : [];
     const pickupPlayers = poolIds.map(id => window.GameData.getPlayerById(id));
+    const labels = window.SKILL_LABELS || {};
 
     this.root.innerHTML = `
       ${this.topBarHtml(label, true)}
@@ -422,11 +519,15 @@ window.GameMenu = {
                     ？？？ <span style="color:#fca5a5;">(SECRET)</span>
                   </div>
                 `).join('')
-                : pickupPlayers.map(pl => `
-                  <div style="font-size:11px; font-weight:800; padding:4px 10px; border-radius:999px; background:rgba(30,41,59,0.95); border:1px solid #facc15; color:#fff;">
-                    ${pl.name} <span style="color:#38bdf8;">(${this.formatRoleLabel(pl.role)} / ${pl.height}cm)</span>
-                  </div>
-                `).join('')
+                : pickupPlayers.map(pl => {
+                  const skText = (pl.skills || []).map(k => (labels[k] ? labels[k].name : k)).join(' / ');
+                  return `
+                    <div style="font-size:11px; font-weight:800; padding:4px 10px; border-radius:999px; background:rgba(30,41,59,0.95); border:1px solid #facc15; color:#fff;">
+                      ${pl.name} <span style="color:#38bdf8;">(${this.formatRoleLabel(pl.role)} / ${pl.height}cm)</span>
+                      ${skText ? `<span style="color:#fde047;"> [${skText}]</span>` : ''}
+                    </div>
+                  `;
+                }).join('')
               }
             </div>
           </div>
@@ -457,17 +558,11 @@ window.GameMenu = {
       const res = window.GameData.pullGacha(boxType, count, isFree, useTicket);
       if (res.error) { alert(res.error); return; }
       const hasHit = res.results.some(r => r.isHit);
-      if (hasHit) {
-        const fx = document.createElement('div');
-        fx.className = 'lightning-fx';
-        document.body.appendChild(fx);
-        setTimeout(() => fx.remove(), 950);
-      }
       this.renderGachaDetail(boxType);
       const area = document.getElementById('gacha-result-area');
       area.innerHTML = `
         <div style="font-size:15px; font-weight:900; color:${hasHit ? '#facc15' : '#cbd5e1'}; margin-bottom:10px;">
-          ${hasHit ? '⚡⚡ 雷演出!! アタリ選手獲得!! ⚡⚡' : '獲得結果'}
+          ${hasHit ? 'アタリ選手獲得！' : '獲得結果'}
         </div>
         <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(135px, 1fr)); gap:10px;">
           ${res.results.map(r => `
@@ -566,7 +661,7 @@ window.GameMenu = {
     document.getElementById('start-free').addEventListener('click', () => launch('free'));
   },
 
-  // 3. イーフト風チーム画面
+  // 3. イーフト風チーム画面（ダブルタップで詳細モーダル表示）
   renderTeam() {
     const s = window.GameData.save;
     if (!Array.isArray(s.slotCoords) || s.slotCoords.length !== 11) {
@@ -651,7 +746,7 @@ window.GameMenu = {
           " title="ポジションデュエット">✥</button>
 
           <div style="position:absolute; left:80px; bottom:24px; z-index:5; font-size:11px; font-weight:800; background:rgba(2,6,23,0.78); padding:4px 10px; border-radius:999px; color:${this.duetMode ? '#4ade80' : '#e2e8f0'};">
-            ${this.duetMode ? 'ON：長押し移動中 適正ポジション＝緑色 / 適正外＝赤色(-15)' : '✥をタップしてポジションデュエットON'}
+            ${this.duetMode ? 'ON：長押し移動中 適正＝緑 / 適正外＝赤(-15)' : '選手をダブルタップで詳細表示（スキル・能力・身長）'}
           </div>
 
           ${this.leftDrawer ? `
@@ -670,9 +765,12 @@ window.GameMenu = {
                   const st = p.stats || {};
                   return `
                     <div class="drawer-player" data-idx="${idx}" data-id="${id}" style="border:1px solid #334155; border-radius:10px; padding:8px 10px; background:rgba(30,41,59,0.92); cursor:pointer;">
-                      <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:900;">
+                      <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:900;">
                         <span style="color:#fff;">${p.name} <span style="color:#94a3b8; font-size:10px;">(${p.height || 180}cm)</span></span>
-                        <span style="color:#38bdf8;">${this.formatRoleLabel(p.role)} / ${p.rarity}</span>
+                        <div style="display:flex; align-items:center; gap:6px;">
+                          <span style="color:#38bdf8;">${this.formatRoleLabel(p.role)} / ${p.rarity}</span>
+                          <button class="btn-drawer-detail" data-id="${id}" style="padding:2px 6px; border-radius:5px; border:1px solid #38bdf8; background:#0f172a; color:#38bdf8; font-size:10px; font-weight:900; cursor:pointer;">詳細</button>
+                        </div>
                       </div>
                       <div style="font-size:10px; color:#cbd5e1; margin-top:3px; line-height:1.4;">
                         速${st.speed ?? 78} 蹴${st.shoot ?? 78} パ${st.pass ?? 78} 精${st.passAcc ?? 78} ド${st.dribble ?? 78} 頭${st.heading ?? 72} 守${st.defense ?? 78} 体${st.stamina ?? 78}
@@ -715,6 +813,18 @@ window.GameMenu = {
 
       node.addEventListener('pointerdown', (e) => {
         if (!this.duetMode) {
+          const now = Date.now();
+          if (this.lastTapIdx === idx && (now - this.lastTapTime) < 320) {
+            // ★ダブルタップで選手詳細モーダル表示
+            this.lastTapIdx = -1;
+            this.lastTapTime = 0;
+            this.selectedStarterIdx = null;
+            this.showPlayerDetail(playerObj, s.slotRoles[idx]);
+            return;
+          }
+          this.lastTapIdx = idx;
+          this.lastTapTime = now;
+
           if (this.selectedStarterIdx === null) {
             this.selectedStarterIdx = idx;
           } else if (this.selectedStarterIdx !== idx) {
@@ -803,6 +913,14 @@ window.GameMenu = {
 
       node.addEventListener('pointerup', endHold);
       node.addEventListener('pointercancel', endHold);
+    });
+
+    this.root.querySelectorAll('.btn-drawer-detail').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const p = window.GameData.getPlayerById(btn.dataset.id);
+        this.showPlayerDetail(p, null);
+      });
     });
 
     this.root.querySelectorAll('.drawer-player').forEach(card => {
