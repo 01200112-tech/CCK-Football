@@ -1,5 +1,9 @@
 // =========================================================
-// main.js（後ろ寄せ対応＆奪取時ふっとばし・0.5秒硬直完全版）
+// main.js（超大型アプデ完全版）
+// ・特殊スキル8種すべてを物理＆ロジックで完全配線（エフェクトなし）
+// ・ブリッツカーブ大幅強化 / ロースクリーマー / エッジクロス
+// ・パワータックル / シクレスダッシュ（守備限定） / モメンタムドリブル
+// ・マグネットフィート / バレットヘッド
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -19,7 +23,7 @@ const GameApp = {
   allPlayers: [],
   activePlayer: null,
   passTargetPlayer: null,
-  ball: { x: 0, y: 0.22, z: 0, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0, owner: null, inGoalNet: false, kickIgnoreTimer: 0, lastKicker: null },
+  ball: { x: 0, y: 0.22, z: 0, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0, owner: null, inGoalNet: false, kickIgnoreTimer: 0, lastKicker: null, lowScreamer: false },
 
   scoreHome: 0,
   scoreAway: 0,
@@ -47,6 +51,13 @@ const GameApp = {
   },
 
   pendingAction: null,
+
+  hasSkill(player, skillName) {
+    if (window.AITactics && typeof window.AITactics.hasSkill === 'function') {
+      return window.AITactics.hasSkill(player, skillName);
+    }
+    return !!(player && Array.isArray(player.skills) && player.skills.includes(skillName));
+  },
 
   init() {
     if (window.PITCH_CONST && !window.PITCH_CONST._goalScaled12) {
@@ -409,49 +420,49 @@ const GameApp = {
     }
   },
 
+  // ★バレットヘッド：届く高さ・範囲を大幅強化
   canDoHeader(p) {
     if (!p || this.ball.owner || this.ball.inGoalNet) return false;
+    const isBullet = this.hasSkill(p, 'bullet_head');
     const reach = (p.phys && typeof p.phys.aerialReach === 'number') ? p.phys.aerialReach : 0;
-    const maxH = 3.8 + Math.max(0, reach * 1.15);
+    const maxH = 3.8 + Math.max(0, reach * 1.15) + (isBullet ? 1.15 : 0);
     if (this.ball.y < 0.65 || this.ball.y > maxH) return false;
     const dist = Math.hypot(p.x - this.ball.x, p.z - this.ball.z);
-    return dist < (4.8 + Math.max(0, reach * 0.8));
+    return dist < (4.8 + Math.max(0, reach * 0.8) + (isBullet ? 1.45 : 0));
   },
 
+  // ★バレットヘッド：ヘディングの威力と落下速度を強化（エフェクト呼び出しなし）
   doHeaderShoot(p) {
     const P = window.PITCH_CONST;
     const inp = this.getInputDir();
     const goalX = P.HALF_W;
     const halfGW = P.GOAL_W / 2;
+    const isBullet = this.hasSkill(p, 'bullet_head');
+
     let targetZ = 0;
-    if (inp.z < -0.2) targetZ = -halfGW * 0.65;
-    else if (inp.z > 0.2) targetZ = halfGW * 0.65;
-    else targetZ = p.z >= 0 ? -halfGW * 0.55 : halfGW * 0.55;
+    if (inp.z < -0.2) targetZ = -halfGW * 0.68;
+    else if (inp.z > 0.2) targetZ = halfGW * 0.68;
+    else targetZ = p.z >= 0 ? -halfGW * 0.58 : halfGW * 0.58;
 
     const dx = this.ball.x - p.x;
     const dz = this.ball.z - p.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > 0.5 && dist < 5.4) {
-      p.x += (dx / dist) * Math.min(1.4, dist * 0.45);
-      p.z += (dz / dist) * Math.min(1.4, dist * 0.45);
+    if (dist > 0.5 && dist < (isBullet ? 6.2 : 5.4)) {
+      p.x += (dx / dist) * Math.min(isBullet ? 2.1 : 1.4, dist * 0.55);
+      p.z += (dz / dist) * Math.min(isBullet ? 2.1 : 1.4, dist * 0.55);
     }
 
     p.headerTimer = 0.45;
-    p._headerFxSpawned = true;
     this.pendingAction = null;
     this.ball.lastKicker = p;
 
-    if (window.Renderer3D && window.Renderer3D.spawnHeaderEffect) {
-      window.Renderer3D.spawnHeaderEffect(p.x, Math.max(2.0, this.ball.y), p.z);
-    }
-
     const headPow = (p.phys && p.phys.headingPower) ? p.phys.headingPower : 1.0;
-    const headSpeed = Math.max(32, Math.min(54, 42 * headPow));
+    const headSpeed = Math.max(34, Math.min(62, (isBullet ? 52 : 42) * headPow));
 
     window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
       speed: headSpeed,
-      loftY: -1.8,
-      topSpin: 1.4
+      loftY: isBullet ? -2.6 : -1.8,
+      topSpin: isBullet ? 2.1 : 1.4
     });
     if (window.SoundFX) window.SoundFX.playKick(1.0);
   },
@@ -573,19 +584,9 @@ const GameApp = {
         rawPhys = window.PLAYER_UTILS.computePhysics(data);
       } else {
         rawPhys = {
-          maxSpeed: 9.6,
-          dribbleSpeed: 9.4,
-          dribbleShield: 1.0,
-          accelRate: 13.5,
-          kickSpeed: 38.0,
-          passPower: 1.0,
-          passAccuracy: 0.92,
-          headingPower: 1.0,
-          aerialReach: 0,
-          defenseScale: 1.0,
-          staminaScale: 1.0,
-          curlPower: 1.25,
-          bodyStrength: 1.0
+          maxSpeed: 9.6, dribbleSpeed: 9.4, dribbleShield: 1.0, accelRate: 13.5,
+          kickSpeed: 38.0, passPower: 1.0, passAccuracy: 0.92, headingPower: 1.0,
+          aerialReach: 0, defenseScale: 1.0, staminaScale: 1.0, curlPower: 1.25, bodyStrength: 1.0
         };
       }
 
@@ -628,6 +629,8 @@ const GameApp = {
         slideWonBall: false,
         stealCooldown: 0,
         fallTimer: 0,
+        knockVx: 0,
+        knockVz: 0,
         slideVx: 0,
         slideVz: 0,
         headerTimer: 0,
@@ -658,8 +661,9 @@ const GameApp = {
       p.slideWonBall = false;
       p.stealCooldown = 0;
       p.fallTimer = 0;
+      p.knockVx = 0;
+      p.knockVz = 0;
       p.headerTimer = 0;
-      p._headerFxSpawned = false;
       p.receiveTimer = 0;
       p.isMatchUp = false;
       p.facingX = p.team === 'home' ? 1 : -1;
@@ -676,6 +680,7 @@ const GameApp = {
     this.ball.spinY = 0;
     this.ball.spinZ = 0;
     this.ball.inGoalNet = false;
+    this.ball.lowScreamer = false;
     this.ball.kickIgnoreTimer = 0;
     this.autoSwitchTimer = 0;
     this.passTargetPlayer = null;
@@ -725,6 +730,7 @@ const GameApp = {
     this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
     this.ball.x = x; this.ball.y = window.PITCH_CONST.BALL_R; this.ball.z = z;
     this.ball.kickIgnoreTimer = 0;
+    this.ball.lowScreamer = false;
     this.pendingAction = null;
     this.passTargetPlayer = null;
     this.resetCharge();
@@ -769,6 +775,7 @@ const GameApp = {
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
 
+  // ★エッジクロス（edge_cross）：フライパス時に縦に鋭く急落下
   doPlayerPass(p, isThrough, isFly = false, power = 0.5) {
     const inp = this.getInputDir();
     const dirX = inp.moving ? inp.x : p.facingX;
@@ -776,6 +783,7 @@ const GameApp = {
     const pw = Math.max(0.15, Math.min(1.0, power));
     const passMul = (p.phys && p.phys.passPower) ? p.phys.passPower : 1.0;
     const passAcc = (p.phys && p.phys.passAccuracy) ? p.phys.passAccuracy : 0.92;
+    const isEdgeCross = isFly && this.hasSkill(p, 'edge_cross');
 
     const bestMate = this.findBestPassTarget(p);
     let targetX, targetZ, passSpeed, loftY;
@@ -784,13 +792,13 @@ const GameApp = {
       const rawDist = Math.hypot(bestMate.x - p.x, bestMate.z - p.z);
       if (isFly) {
         const g = (window.PHYSICS_CONST && window.PHYSICS_CONST.GRAVITY) ? window.PHYSICS_CONST.GRAVITY : 13.2;
-        loftY = 6.2 + pw * 7.8;
-        const flightTime = Math.max(0.75, (2 * loftY) / g);
+        loftY = isEdgeCross ? (5.4 + pw * 5.2) : (6.2 + pw * 7.8);
+        const flightTime = Math.max(0.60, (2 * loftY) / g);
         const leadScale = Math.min(0.45, flightTime * 0.35);
         targetX = bestMate.x + bestMate.vx * leadScale;
         targetZ = bestMate.z + bestMate.vz * leadScale;
         const exactDist = Math.hypot(targetX - p.x, targetZ - p.z);
-        passSpeed = Math.max(15, Math.min(36, (exactDist / flightTime) * 0.96 * passMul));
+        passSpeed = Math.max(16, Math.min(42, (exactDist / flightTime) * (isEdgeCross ? 1.18 : 0.96) * passMul));
         bestMate.receiveTimer = 2.0;
       } else {
         passSpeed = (24 + rawDist * 0.30 + pw * 16) * passMul;
@@ -808,10 +816,10 @@ const GameApp = {
       }
       this.passTargetPlayer = bestMate;
     } else {
-      passSpeed = (isFly ? (18 + pw * 16) : (24 + pw * 20)) * passMul;
+      passSpeed = (isFly ? (isEdgeCross ? (24 + pw * 18) : (18 + pw * 16)) : (24 + pw * 20)) * passMul;
       targetX = p.x + dirX * (16 + pw * 16);
       targetZ = p.z + dirZ * (16 + pw * 16);
-      loftY = isFly ? (6.2 + pw * 7.8) : 0.25;
+      loftY = isFly ? (isEdgeCross ? (5.4 + pw * 5.2) : (6.2 + pw * 7.8)) : 0.25;
       this.passTargetPlayer = null;
     }
 
@@ -822,7 +830,11 @@ const GameApp = {
     }
 
     this.ball.lastKicker = p;
-    window.PhysicsEngine.kickBall(this.ball, p, targetX, targetZ, { speed: passSpeed, loftY });
+    window.PhysicsEngine.kickBall(this.ball, p, targetX, targetZ, {
+      speed: passSpeed,
+      loftY,
+      topSpin: isEdgeCross ? 1.55 : 0
+    });
     if (window.SoundFX) window.SoundFX.playKick(isFly ? 0.85 : (isThrough ? 0.78 : 0.62));
 
     if (bestMate) {
@@ -831,6 +843,7 @@ const GameApp = {
     }
   },
 
+  // ★ブリッツカーブ大幅強化 ＆ ロースクリーマー（low_screamer）実装
   doPlayerShoot(p, isCurve = false, power = 0.6) {
     const P = window.PITCH_CONST;
     const inp = this.getInputDir();
@@ -838,7 +851,8 @@ const GameApp = {
     const halfGW = P.GOAL_W / 2;
     const pw = Math.max(0.15, Math.min(1.0, power));
 
-    const hasBlitzCurve = !!(p && Array.isArray(p.skills) && p.skills.includes('blitz_curve'));
+    const hasBlitzCurve = this.hasSkill(p, 'blitz_curve');
+    const hasLowScreamer = this.hasSkill(p, 'low_screamer');
 
     let targetZ = 0;
     if (inp.z < -0.2) targetZ = -halfGW * 0.75;
@@ -848,18 +862,19 @@ const GameApp = {
     let curve = 0;
     let topSpin = 0.45 + pw * 0.35;
     let isBlitz = false;
+    let isLow = false;
 
     if (isCurve) {
       if (hasBlitzCurve) {
         isBlitz = true;
         if (p.z >= 0) {
-          targetZ = halfGW * 0.48;
-          curve = -(1.55 + pw * 0.95);
+          targetZ = halfGW * 0.44;
+          curve = -(1.95 + pw * 1.15);
         } else {
-          targetZ = -halfGW * 0.48;
-          curve = (1.55 + pw * 0.95);
+          targetZ = -halfGW * 0.44;
+          curve = (1.95 + pw * 1.15);
         }
-        topSpin = 2.4 + pw * 1.4;
+        topSpin = 2.9 + pw * 1.6;
       } else {
         if (p.z >= 0) {
           targetZ = halfGW * 0.52;
@@ -870,27 +885,37 @@ const GameApp = {
         }
         topSpin = 0.75 + pw * 0.45;
       }
+    } else if (hasLowScreamer) {
+      // ★ロースクリーマー：地を這う超威力のグラウンダーシュート
+      isLow = true;
+      topSpin = 0.1;
+      curve = 0;
     } else if (Math.abs(p.z) > 6) {
       curve = p.z > 0 ? -0.35 : 0.35;
     }
 
     const baseKick = p.phys ? p.phys.kickSpeed : 38;
     const shootSpeed = isBlitz
-      ? baseKick * (1.08 + pw * 0.55)
-      : (isCurve ? baseKick * (1.02 + pw * 0.50) : baseKick * (1.12 + pw * 0.78));
+      ? baseKick * (1.18 + pw * 0.62)
+      : (isLow
+        ? baseKick * (1.30 + pw * 0.80)
+        : (isCurve ? baseKick * (1.02 + pw * 0.50) : baseKick * (1.12 + pw * 0.78)));
 
     const loftY = isBlitz
-      ? (4.8 + pw * 3.8)
-      : (isCurve ? (2.6 + pw * 2.4) : (2.2 + pw * 3.2));
+      ? (5.2 + pw * 4.0)
+      : (isLow
+        ? 0.16
+        : (isCurve ? (2.6 + pw * 2.4) : (2.2 + pw * 3.2)));
 
     this.ball.lastKicker = p;
     window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
       speed: shootSpeed,
       loftY,
       curve,
-      topSpin
+      topSpin,
+      lowScreamer: isLow
     });
-    if (window.SoundFX) window.SoundFX.playKick(0.85 + pw * 0.25);
+    if (window.SoundFX) window.SoundFX.playKick(isLow ? 1.0 : (0.85 + pw * 0.25));
   },
 
   doPlayerSlide(p) {
@@ -974,7 +999,7 @@ const GameApp = {
 
     for (let i = 0; i < this.allPlayers.length; i++) {
       const p = this.allPlayers[i];
-      if (p.fallTimer > 0) continue; // ★転倒・硬直中は拾えない
+      if (p.fallTimer > 0) continue; // 転倒・硬直中は拾えない
       const isGK = p.role === 'gk';
 
       if (isGK) {
@@ -999,6 +1024,7 @@ const GameApp = {
       this.ball.owner = closest;
       this.ball.lastKicker = closest;
       this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
+      this.ball.lowScreamer = false;
       this.passTargetPlayer = null;
       if (closest.team === 'home') {
         this.activePlayer = closest;
@@ -1083,17 +1109,28 @@ const GameApp = {
 
       if (this.activePlayer) {
         const inp = this.getInputDir();
+        const attackingNow = this.isHomeAttacking();
         const isDash = (this.touchDash || this.keys['ShiftLeft'] || this.keys['ShiftRight']) && inp.moving && this.activePlayer.stamina > 0.05;
         const staScale = (this.activePlayer.phys && this.activePlayer.phys.staminaScale) ? this.activePlayer.phys.staminaScale : 1.0;
-        if (isDash) this.activePlayer.stamina = Math.max(0, this.activePlayer.stamina - (dt * 0.22) / staScale);
+
+        // ★シクレスダッシュ：守備時限定でダッシュのスタミナ消費が激減（0.35倍）
+        const isShiclessDef = !attackingNow && this.hasSkill(this.activePlayer, 'shicless_dash');
+        const staDrainMult = isShiclessDef ? 0.35 : 1.0;
+        if (isDash) this.activePlayer.stamina = Math.max(0, this.activePlayer.stamina - (dt * 0.22 * staDrainMult) / staScale);
         else this.activePlayer.stamina = Math.min(1, this.activePlayer.stamina + dt * 0.14);
 
         const hasBall = this.ball.owner === this.activePlayer;
-        this.activePlayer.isMatchUp = !this.isHomeAttacking() && !hasBall && this.touchMatchUp;
+        this.activePlayer.isMatchUp = !attackingNow && !hasBall && this.touchMatchUp;
 
-        const moveSpd = hasBall
+        // ★モメンタムドリブル：敵ペナルティエリア内でドリブル速度大幅UP
+        const isMomentum = hasBall
+          && this.hasSkill(this.activePlayer, 'momentum_dribble')
+          && window.AITactics.isInOpponentPenaltyBox(this.activePlayer);
+
+        const baseMoveSpd = hasBall
           ? ((this.activePlayer.phys && this.activePlayer.phys.dribbleSpeed) ? this.activePlayer.phys.dribbleSpeed : 7.5)
           : ((this.activePlayer.phys && this.activePlayer.phys.maxSpeed) ? this.activePlayer.phys.maxSpeed : 7.68);
+        const moveSpd = isMomentum ? baseMoveSpd * 1.22 : baseMoveSpd;
 
         let targetVx = inp.x * moveSpd * (isDash ? 1.22 : 0.96);
         let targetVz = inp.z * moveSpd * (isDash ? 1.22 : 0.96);
@@ -1121,9 +1158,10 @@ const GameApp = {
           targetVz = (inp.z * moveSpd * 0.88 + assistVz) * 0.62;
 
           const defScale = (this.activePlayer.phys && this.activePlayer.phys.defenseScale) ? this.activePlayer.phys.defenseScale : 1.0;
-          const ownerShield = (this.ball.owner && this.ball.owner.phys && this.ball.owner.phys.dribbleShield)
-            ? this.ball.owner.phys.dribbleShield
-            : 1.0;
+          // ★マグネットフィート＆モメンタムドリブルのシールドを反映
+          const ownerShield = (this.ball.owner && window.AITactics.getEffectiveDribbleShield)
+            ? window.AITactics.getEffectiveDribbleShield(this.ball.owner, this.homePlayers)
+            : ((this.ball.owner && this.ball.owner.phys && this.ball.owner.phys.dribbleShield) ? this.ball.owner.phys.dribbleShield : 1.0);
           const stealRange = (1.32 + Math.max(0, defScale - 1.0) * 0.75) / Math.max(0.78, ownerShield);
           const oDist = this.ball.owner
             ? Math.hypot(this.ball.owner.x - this.activePlayer.x, this.ball.owner.z - this.activePlayer.z)
@@ -1132,8 +1170,9 @@ const GameApp = {
 
           if (this.ball.owner && this.ball.owner.team === 'away' && (bDist < stealRange || oDist < bodyStealRange)) {
             const prevOwner = this.ball.owner;
+            // ★パワータックル持ちなら豪快に吹き飛ばし＆0.95s硬直（通常は0.5s硬直）
             if (window.AITactics && window.AITactics.applyStealKnockback) {
-              window.AITactics.applyStealKnockback(prevOwner, this.activePlayer, 0.5, 6.2);
+              window.AITactics.applyStealKnockback(this.activePlayer, prevOwner);
             } else {
               prevOwner.stealCooldown = 1.1;
             }
@@ -1143,7 +1182,7 @@ const GameApp = {
           }
         }
 
-        window.AITactics.steerPlayer(this.activePlayer, targetVx, targetVz, dt, this.ball);
+        window.AITactics.steerPlayer(this.activePlayer, targetVx, targetVz, dt, this.ball, this.awayPlayers);
       }
 
       window.AITactics.updateHomeAI(this.homePlayers, this.awayPlayers, this.activePlayer, this.ball, dt);
