@@ -1,5 +1,7 @@
 // =========================================================
-// ui/menu.js（超大型アプデ完全版）
+// ui/menu.js（スペシャルレジェンドパック対応・完全版）
+// ・ホーム画面に「900コイン・1回限定 スペシャルレジェンドパック」追加
+// ・9人の中から好きな1人を選んで獲得できる専用画面（renderSpecialLegendPack）
 // ・新30BOX / 150BOX / 250BOX 表示更新
 // ・スカッド画面ダブルタップで「特殊スキル・能力値・身長」詳細表示
 // ・年末年始SP 200BOX・チケット制・8勝ロードマップ維持
@@ -236,6 +238,7 @@ window.GameMenu = {
     const mPts = s.missionPoints || 0;
     const mBadge = s.missionClaimed ? '受取済' : (mPts >= 30 ? '受取OK!' : `${mPts}/30 PT`);
     const nyBox = s.box200 || { remaining: 200, hitsRemaining: 5, first10Free: true };
+    const slClaimed = !!s.specialLegendPackClaimed;
 
     this.root.innerHTML = `
       ${this.topBarHtml('CCK FOOTBALL', false)}
@@ -246,12 +249,20 @@ window.GameMenu = {
           padding:12px; background:rgba(15,23,42,0.72); min-height:0;
         ">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-shrink:0;">
-            <span style="font-size:14px; font-weight:900; color:#e2e8f0; letter-spacing:0.05em;">GACHA BOX（超大型アプデ記念開催中！）</span>
+            <span style="font-size:14px; font-weight:900; color:#e2e8f0; letter-spacing:0.05em;">GACHA & PACK（超大型アプデ記念開催中！）</span>
             <span style="font-size:13px; font-weight:800; color:${freeReady ? '#4ade80' : '#facc15'};">
               20分無料単発: ${freeText}
             </span>
           </div>
-          <div style="flex:1; display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; min-height:0;">
+          <div style="flex:1; display:grid; grid-template-columns:repeat(5, 1fr); gap:10px; min-height:0;">
+            ${this.gachaCardHtml(
+              'slpack',
+              '👑SPレジェンド',
+              slClaimed ? '購入済' : '1回限定',
+              '9人から1人確定指名！',
+              slClaimed ? '受取済み' : '🪙 900 確定',
+              slClaimed ? '#64748b' : '#22c55e'
+            )}
             ${this.gachaCardHtml(
               'box200',
               '⚡年末年始SP⚡',
@@ -277,6 +288,7 @@ window.GameMenu = {
       </div>
     `;
 
+    document.getElementById('open-slpack').addEventListener('click', () => this.renderSpecialLegendPack());
     ['box200', 'box250', 'box150', 'box30'].forEach((id) => {
       document.getElementById(`open-${id}`).addEventListener('click', () => this.renderGachaDetail(id));
     });
@@ -288,6 +300,98 @@ window.GameMenu = {
       this.renderTeam();
     });
     document.getElementById('home-btn-mission').addEventListener('click', () => this.renderMission());
+  },
+
+  // ★スペシャルレジェンドパック（900コイン・1回限定・9人から1人確定指名）
+  renderSpecialLegendPack() {
+    const s = window.GameData.save;
+    const claimed = !!s.specialLegendPackClaimed;
+    const price = (window.SPECIAL_LEGEND_PACK && window.SPECIAL_LEGEND_PACK.price) || 900;
+    const canAfford = (s.coins || 0) >= price;
+    const candidates = window.GameData.getSpecialLegendCandidates
+      ? window.GameData.getSpecialLegendCandidates()
+      : [];
+    const labels = window.SKILL_LABELS || {};
+
+    this.root.innerHTML = `
+      ${this.topBarHtml('👑 スペシャルレジェンドパック（1回限定）', true)}
+      <div style="flex:1; display:flex; flex-direction:column; padding:14px; gap:12px; overflow-y:auto;">
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-radius:14px; background:rgba(15,23,42,0.9); border:2px solid ${claimed ? '#64748b' : '#22c55e'};">
+          <div>
+            <div style="font-size:16px; font-weight:900; color:${claimed ? '#94a3b8' : '#4ade80'};">
+              ${claimed ? 'このパックは購入済みです（1回限定）' : '900コインで好きな1人を確定獲得！'}
+            </div>
+            <div style="font-size:12px; color:#cbd5e1; margin-top:2px;">ガチスカ級の能力＋<b>特殊スキル1つ</b>を持った9人のレジェンドから1人を選べます。</div>
+          </div>
+          <div style="font-size:18px; font-weight:900; color:#fde047;">🪙 ${price}</div>
+        </div>
+
+        <div id="sl-result-area"></div>
+
+        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px;">
+          ${candidates.map(p => {
+            const skKey = (p.skills && p.skills[0]) || '';
+            const skInfo = labels[skKey] || { name: skKey || 'なし', desc: '' };
+            const isOwned = (s.ownedIds || []).includes(p.id);
+            const btnDisabled = claimed || !canAfford;
+            return `
+              <div style="border:2px solid #a855f7; border-radius:14px; background:rgba(15,23,42,0.92); padding:12px; display:flex; flex-direction:column; justify-content:space-between; gap:8px;">
+                <div>
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span style="font-size:10px; font-weight:900; color:#a855f7;">${p.rarity}</span>
+                    <span style="font-size:11px; font-weight:900; color:#38bdf8;">${this.formatRoleLabel(p.role)} / ${p.height}cm</span>
+                  </div>
+                  <div style="font-size:16px; font-weight:900; color:#fff; margin-top:2px;">${p.name}</div>
+                  <div style="margin-top:6px; padding:5px 8px; border-radius:8px; background:rgba(30,41,59,0.9); border:1px solid #475569;">
+                    <div style="font-size:11px; font-weight:900; color:#fde047;">★ ${skInfo.name}</div>
+                    <div style="font-size:10px; color:#cbd5e1; margin-top:2px;">${skInfo.desc}</div>
+                  </div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button class="sl-btn-detail" data-id="${p.id}" style="padding:8px 10px; border-radius:8px; border:1px solid #38bdf8; background:#0f172a; color:#38bdf8; font-size:12px; font-weight:900; cursor:pointer;">詳細</button>
+                  <button class="sl-btn-pick" data-id="${p.id}" ${btnDisabled ? 'disabled' : ''} style="
+                    flex:1; padding:8px 10px; border-radius:8px; border:none;
+                    background:${btnDisabled ? '#334155' : 'linear-gradient(90deg,#22c55e,#16a34a)'};
+                    color:#fff; font-size:12px; font-weight:900; cursor:${btnDisabled ? 'not-allowed' : 'pointer'};
+                  ">
+                    ${claimed ? '購入済' : (isOwned ? '再指名 (900)' : '指名獲得 (900)')}
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    document.getElementById('nav-back-home').addEventListener('click', () => this.renderHome());
+
+    this.root.querySelectorAll('.sl-btn-detail').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const p = window.GameData.getPlayerById(btn.dataset.id);
+        this.showPlayerDetail(p, null);
+      });
+    });
+
+    this.root.querySelectorAll('.sl-btn-pick').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const p = window.GameData.getPlayerById(btn.dataset.id);
+        if (!p) return;
+        const ok = confirm(`「${p.name}」を 900 コインで確定獲得しますか？\n（※スペシャルレジェンドパックは1回限定です）`);
+        if (!ok) return;
+        const res = window.GameData.claimSpecialLegendPlayer(p.id);
+        if (res.error) { alert(res.error); return; }
+        this.renderSpecialLegendPack();
+        const area = document.getElementById('sl-result-area');
+        if (area && res.player) {
+          area.innerHTML = `
+            <div style="padding:12px 16px; border-radius:12px; background:rgba(21,128,61,0.45); border:2px solid #4ade80; font-size:15px; font-weight:900; color:#fde047; text-align:center;">
+              🎉 ${res.player.rarity}「${res.player.name}」を獲得しました！チーム画面から編成しよう！
+            </div>
+          `;
+        }
+      });
+    });
   },
 
   renderMission() {
@@ -473,11 +577,11 @@ window.GameMenu = {
         display:flex; flex-direction:column; align-items:center; justify-content:center;
         cursor:pointer; padding:10px; text-align:center;
       ">
-        <div style="position:absolute; top:8px; right:8px; font-size:11px; font-weight:900; background:rgba(0,0,0,0.75); border:1px solid ${color}; padding:3px 7px; border-radius:8px; color:${color};">${remain}</div>
-        <div style="font-size:24px; font-weight:900; color:#fff; letter-spacing:0.06em;">ガチャ</div>
-        <div style="font-size:13px; font-weight:900; color:${color}; margin-top:4px;">${title}</div>
-        <div style="font-size:11px; color:#94a3b8; margin-top:6px;">${sub}</div>
-        <div style="font-size:12px; font-weight:900; color:#fde047; margin-top:10px; background:rgba(0,0,0,0.5); padding:4px 10px; border-radius:999px;">${price}</div>
+        <div style="position:absolute; top:8px; right:8px; font-size:10px; font-weight:900; background:rgba(0,0,0,0.75); border:1px solid ${color}; padding:3px 7px; border-radius:8px; color:${color};">${remain}</div>
+        <div style="font-size:20px; font-weight:900; color:#fff; letter-spacing:0.04em;">${id === 'slpack' ? 'パック' : 'ガチャ'}</div>
+        <div style="font-size:12px; font-weight:900; color:${color}; margin-top:4px;">${title}</div>
+        <div style="font-size:10px; color:#94a3b8; margin-top:6px;">${sub}</div>
+        <div style="font-size:11px; font-weight:900; color:#fde047; margin-top:10px; background:rgba(0,0,0,0.5); padding:4px 10px; border-radius:999px;">${price}</div>
       </div>
     `;
   },
@@ -815,7 +919,6 @@ window.GameMenu = {
         if (!this.duetMode) {
           const now = Date.now();
           if (this.lastTapIdx === idx && (now - this.lastTapTime) < 320) {
-            // ★ダブルタップで選手詳細モーダル表示
             this.lastTapIdx = -1;
             this.lastTapTime = 0;
             this.selectedStarterIdx = null;
