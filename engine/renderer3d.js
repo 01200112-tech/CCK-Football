@@ -1,5 +1,9 @@
 // =========================================================
-// engine/renderer3d.js（大型アプデ完全版：身長差強調・ヘディングジャンプ高度連動・パス先ターゲットリング）
+// engine/renderer3d.js（画面揺れゼロ・体ごとドリブル前傾対応版）
+// ・カメラはボール保持者がいる時オーナー座標を追従（揺れ・酔い防止）
+// ・ゴール付近のカメラズーム切替を滑らかに補間
+// ・移動速度に応じて上半身が自然に前傾する「体ごとドリブル」表現
+// ・身長差強調・ヘディングジャンプ高度連動・パス先ターゲットリング
 // =========================================================
 
 window.Renderer3D = {
@@ -284,7 +288,6 @@ window.Renderer3D = {
     const group = new THREE.Group();
     const kit = this.getKitColors(player);
 
-    // 180cm基準で身長差をハッキリ強調（168cm≒0.87倍 / 202cm≒1.24倍）
     const hScale = player.height
       ? Math.max(0.85, Math.min(1.26, 1.0 + ((player.height - 180) / 180) * 1.95))
       : 1.0;
@@ -394,7 +397,6 @@ window.Renderer3D = {
       return;
     }
 
-    // ヘディング時は身長・aerialReachに合わせてジャンプの高さを変える
     if (p.headerTimer > 0) {
       const progress = Math.min(1, p.headerTimer / 0.45);
       const reach = (p.phys && typeof p.phys.aerialReach === 'number') ? p.phys.aerialReach : 0;
@@ -414,9 +416,11 @@ window.Renderer3D = {
       p._headerFxSpawned = false;
     }
 
-    mesh.rotation.x = 0;
-
+    // ★走る速さに合わせて上半身を自然に前傾（体ごとドリブルしている感）
     const spd = Math.hypot(p.vx || 0, p.vz || 0);
+    const targetLean = spd > 0.35 ? Math.min(0.24, spd * 0.022) : 0;
+    mesh.rotation.x += (targetLean - mesh.rotation.x) * 0.18;
+
     if (spd > 0.35) {
       const swing = Math.sin(p.runCycle || 0) * Math.min(0.88, spd * 0.095);
       leftLeg.rotation.x = swing;
@@ -468,23 +472,29 @@ window.Renderer3D = {
     this.passTargetMesh.scale.set(pulse, pulse, 1);
   },
 
+  // ★画面揺れゼロの滑らかカメラ
   updateCamera(ball, dt) {
     if (!this.camera) return;
 
-    const isNearGoal = Math.abs(ball.x) > 38;
-    const camHeight = isNearGoal ? 23.0 : 29.5;
-    const camDistZ = isNearGoal ? 36.0 : 45.0;
+    // 誰かがボールを持っている時は、ボールの細かい揺れではなく「持ち主の座標」を追う
+    const focusX = ball.owner ? ball.owner.x : ball.x;
+    const focusZ = ball.owner ? ball.owner.z : ball.z;
 
-    const targetCamX = Math.max(-44, Math.min(44, ball.x * 0.72));
-    const targetCamZ = Math.max(-18, Math.min(22, ball.z * 0.45)) + camDistZ;
+    // ゴール前のズーム切替を「段差なし」で滑らかに補間
+    const goalBlend = Math.max(0, Math.min(1, (Math.abs(focusX) - 28) / 18));
+    const camHeight = 29.5 - goalBlend * 6.5;
+    const camDistZ = 45.0 - goalBlend * 9.0;
 
-    const lerpRate = Math.min(1, dt * 4.2);
+    const targetCamX = Math.max(-44, Math.min(44, focusX * 0.72));
+    const targetCamZ = Math.max(-18, Math.min(22, focusZ * 0.45)) + camDistZ;
+
+    const lerpRate = Math.min(1, dt * 3.6);
     this.camera.position.x += (targetCamX - this.camera.position.x) * lerpRate;
     this.camera.position.y += (camHeight - this.camera.position.y) * lerpRate;
     this.camera.position.z += (targetCamZ - this.camera.position.z) * lerpRate;
 
-    const lookX = Math.max(-52, Math.min(52, ball.x * 0.85));
-    const lookZ = Math.max(-22, Math.min(22, ball.z * 0.55));
+    const lookX = Math.max(-52, Math.min(52, focusX * 0.85));
+    const lookZ = Math.max(-22, Math.min(22, focusZ * 0.55));
     this.camera.lookAt(lookX, 0.5, lookZ);
   },
 
