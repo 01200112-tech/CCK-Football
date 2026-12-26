@@ -1,7 +1,7 @@
 // =========================================================
-// engine/ai_tactics.js（ストレス解消＆味方守備強化版）
+// engine/ai_tactics.js（CB・SBライン押し上げ修正＆ストレス解消版）
+// ・ホーム守備時のCB/SBが自陣ゴール前で引きこもらないようにラインを押し上げ
 // ・相手AIの「パス回しすぎ」を解消（ドリブルで仕掛けるように変更）
-// ・ホームAI（味方守備陣）が相手FWをしっかりマーク＆裏ケア
 // ・特殊スキル連動：パワータックル / マグネットフィート / モメンタムドリブル
 // =========================================================
 
@@ -330,7 +330,7 @@ window.AITactics = {
   },
 
   // ---------------------------------------------------------
-  // ホームチーム（★操作していない味方守備陣のマーク＆裏ケアを大幅強化）
+  // ホームチーム（★操作していない味方守備陣のライン押し上げ＆マーク強化）
   // ---------------------------------------------------------
   updateHomeAI(homePlayers, awayPlayers, activePlayer, ball, dt) {
     const P = window.PITCH_CONST;
@@ -439,7 +439,9 @@ window.AITactics = {
           tz = p.baseZ;
         }
       } else {
-        // ===== ★守備時：しっかりマーク＆裏を取られないポジション取り =====
+        // ===== ★守備時：ボール位置に合わせてラインを押し上げ＆しっかりマーク =====
+        const lineFloor = Math.max(-P.HALF_W + 10, ball.x - 22);
+
         if (p === pressHelper && Math.hypot(ball.x - p.x, ball.z - p.z) < 12) {
           tx = ball.x - 1.5;
           tz = ball.z;
@@ -448,34 +450,34 @@ window.AITactics = {
           const cbIdx = homeCBs.indexOf(p);
           const markTarget = awayAttackers[cbIdx] || awayAttackers[0];
           if (markTarget) {
-            // 相手のゴール側（左側）に3.2m絞って裏を取られないように密着マーク
-            tx = this.clamp(markTarget.x - 3.2, -P.HALF_W + 6, -4);
-            tz = markTarget.z * 0.88;
+            // ゴール前に引きこもらず、lineFloorより下がりすぎないように相手FWをマーク
+            tx = this.clamp(markTarget.x - 3.0, lineFloor, -2);
+            tz = markTarget.z * 0.85;
           } else {
-            tx = this.clamp(ball.x - 12, -P.HALF_W + 8, -8);
-            tz = p.baseZ + ball.z * 0.22;
+            tx = this.clamp(ball.x - 14, lineFloor, -4);
+            tz = p.baseZ + ball.z * 0.25;
           }
-          runMult = 1.12;
+          runMult = 1.15;
         } else if (r === 'lb' || r === 'lsb') {
-          // 相手右ウイング（ホームから見て左サイド）の裏をケア
+          // 相手右ウイング（ホームから見て左サイド）の裏をケアしつつライン連動
           if (awayRightWing) {
-            tx = this.clamp(Math.min(awayRightWing.x - 2.8, ball.x - 6), -P.HALF_W + 7, -4);
+            tx = this.clamp(Math.min(awayRightWing.x - 2.8, ball.x - 6), lineFloor, -2);
             tz = this.clamp(awayRightWing.z * 0.9, -P.HALF_H + 4, -8);
           } else {
-            tx = Math.max(-P.HALF_W + 9, Math.min(-8, ball.x - 10));
+            tx = this.clamp(ball.x - 12, lineFloor, -4);
             tz = p.baseZ + ball.z * 0.24;
           }
-          runMult = 1.10;
+          runMult = 1.12;
         } else if (r === 'rb' || r === 'rsb') {
-          // 相手左ウイング（ホームから見て右サイド）の裏をケア
+          // 相手左ウイング（ホームから見て右サイド）の裏をケアしつつライン連動
           if (awayLeftWing) {
-            tx = this.clamp(Math.min(awayLeftWing.x - 2.8, ball.x - 6), -P.HALF_W + 7, -4);
+            tx = this.clamp(Math.min(awayLeftWing.x - 2.8, ball.x - 6), lineFloor, -2);
             tz = this.clamp(awayLeftWing.z * 0.9, 8, P.HALF_H - 4);
           } else {
-            tx = Math.max(-P.HALF_W + 9, Math.min(-8, ball.x - 10));
+            tx = this.clamp(ball.x - 12, lineFloor, -4);
             tz = p.baseZ + ball.z * 0.24;
           }
-          runMult = 1.10;
+          runMult = 1.12;
         } else if (r === 'dmf') {
           // バイタルエリアを埋めて中央パスコースを遮断
           tx = Math.max(-P.HALF_W + 14, Math.min(-2, ball.x - 6));
