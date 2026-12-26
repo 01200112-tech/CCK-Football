@@ -1,6 +1,7 @@
 // =========================================================
-// ui/menu.js（新3モード＆スペシャルレジェンドパック対応・完全版）
-// ・しあい選択画面に「3vs3 ストリート」「ボスラッシュ」「1on1 キング・オブ・ザ・ピッチ」を追加
+// ui/menu.js（新3モード＆1on1パック報酬＆スペシャルレジェンドパック対応・完全版）
+// ・1on1 キング勝利報酬：パック（コイン1〜10000 / 運が良いとEPIC・特殊スキル持ち）
+// ・しあい選択画面に「3vs3 ストリート」「ボスラッシュ」「1on1 キング」を追加
 // ・ホーム画面に「900コイン・1回限定 スペシャルレジェンドパック」追加
 // ・9人の中から好きな1人を選んで獲得できる専用画面（renderSpecialLegendPack）
 // ・新30BOX / 150BOX / 250BOX 表示更新
@@ -694,7 +695,7 @@ window.GameMenu = {
     document.getElementById('pull-10').addEventListener('click', () => doPull(10, false, false));
   },
 
-  // ★しあい選択（新3モード：3vs3ストリート / ボスラッシュ / 1on1 キング・オブ・ザ・ピッチ 追加）
+  // ★しあい選択（新3モード：3vs3ストリート / ボスラッシュ / 1on1 キング 追加）
   renderMatchSelect() {
     const s = window.GameData.save;
     const cfg = window.MATCH_CONFIG || { homeFormation: '4-3-3' };
@@ -761,7 +762,7 @@ window.GameMenu = {
               <div style="font-size:20px; font-weight:900; color:#fff; margin-top:2px;">3vs3 ストリート</div>
               <div style="font-size:12px; color:#cbd5e1; margin-top:6px; line-height:1.5;">
                 狭いコートで<b>ドリブル＆1on1メイン</b>！<br>
-                報酬：限定スキル・ブースト / コイン
+                報酬：コイン +100
               </div>
             </div>
             <button id="start-street3" style="padding:12px; border:none; border-radius:10px; background:linear-gradient(90deg,#22c55e,#16a34a); color:#fff; font-size:15px; font-weight:900; cursor:pointer;">3vs3 出撃!</button>
@@ -773,7 +774,7 @@ window.GameMenu = {
               <div style="font-size:20px; font-weight:900; color:#fff; margin-top:2px;">ボスラッシュ</div>
               <div style="font-size:12px; color:#cbd5e1; margin-top:6px; line-height:1.5;">
                 特殊スキル持ちだらけの<b>異次元レジェンド戦</b>！<br>
-                報酬：レジェンド / EPIC指名契約権
+                報酬：コイン +300 ＆ チケ1枚
               </div>
             </div>
             <button id="start-boss" style="padding:12px; border:none; border-radius:10px; background:linear-gradient(90deg,#ef4444,#b91c1c); color:#fff; font-size:15px; font-weight:900; cursor:pointer;">ボスに挑む!</button>
@@ -785,7 +786,7 @@ window.GameMenu = {
               <div style="font-size:20px; font-weight:900; color:#fff; margin-top:2px;">1on1 キング</div>
               <div style="font-size:12px; color:#cbd5e1; margin-top:6px; line-height:1.5;">
                 GK＋フィールド1人の<b>純粋1対1勝負</b>！<br>
-                報酬：連勝で特殊スキル付与＆強化素材
+                報酬：勝利パック（コイン1〜10000 / 運が良いとEPIC）
               </div>
             </div>
             <button id="start-1on1" style="padding:12px; border:none; border-radius:10px; background:linear-gradient(90deg,#a855f7,#7e22ce); color:#fff; font-size:15px; font-weight:900; cursor:pointer;">1on1 勝負!</button>
@@ -1135,8 +1136,28 @@ window.GameMenu = {
       window.GameData.save.gachaTickets = (window.GameData.save.gachaTickets || 0) + 1;
       rewardText = `👑 ボス撃破！🪙 +300 ＆ 🎫 チケ1枚 / ミッション +1 PT（${newPts}/30）`;
     } else if (isWin && mode === '1on1') {
-      window.GameData.save.coins += 80;
-      rewardText = `⚡ 1on1 勝利！🪙 +80 / ミッション +1 PT（${newPts}/30）`;
+      const roll = Math.random();
+      if (roll < 0.08 && window.PLAYER_DB) {
+        // 大当たり（8%）：EPIC選手（運が良いと特殊スキル持ち）
+        const pool = window.PLAYER_DB.filter(pl => pl.rarity === 'EPIC');
+        if (pool.length > 0) {
+          const picked = pool[Math.floor(Math.random() * pool.length)];
+          if (!window.GameData.save.ownedIds.includes(picked.id)) {
+            window.GameData.save.ownedIds.push(picked.id);
+          }
+          const hasSk = Array.isArray(picked.skills) && picked.skills.length > 0;
+          rewardText = `🎁 1on1パック大当たり！EPIC「${picked.name}」${hasSk ? '（特殊スキル持ち!）' : ''} 獲得！ / ミッション +1 PT`;
+        } else {
+          const coinPrize = Math.floor(Math.random() * 10000) + 1;
+          window.GameData.save.coins += coinPrize;
+          rewardText = `🎁 1on1パック開封！🪙 +${coinPrize} コイン! / ミッション +1 PT（${newPts}/30）`;
+        }
+      } else {
+        // 通常：コイン 1〜10000
+        const coinPrize = Math.floor(Math.random() * 10000) + 1;
+        window.GameData.save.coins += coinPrize;
+        rewardText = `🎁 1on1パック開封！🪙 +${coinPrize} コイン! / ミッション +1 PT（${newPts}/30）`;
+      }
     }
     window.GameData.persist();
 
