@@ -1,5 +1,6 @@
 // =========================================================
-// ui/menu.js（スペシャルレジェンドパック対応・完全版）
+// ui/menu.js（新3モード＆スペシャルレジェンドパック対応・完全版）
+// ・しあい選択画面に「3vs3 ストリート」「ボスラッシュ」「1on1 キング・オブ・ザ・ピッチ」を追加
 // ・ホーム画面に「900コイン・1回限定 スペシャルレジェンドパック」追加
 // ・9人の中から好きな1人を選んで獲得できる専用画面（renderSpecialLegendPack）
 // ・新30BOX / 150BOX / 250BOX 表示更新
@@ -693,6 +694,7 @@ window.GameMenu = {
     document.getElementById('pull-10').addEventListener('click', () => doPull(10, false, false));
   },
 
+  // ★しあい選択（新3モード：3vs3ストリート / ボスラッシュ / 1on1 キング・オブ・ザ・ピッチ 追加）
   renderMatchSelect() {
     const s = window.GameData.save;
     const cfg = window.MATCH_CONFIG || { homeFormation: '4-3-3' };
@@ -701,49 +703,93 @@ window.GameMenu = {
 
     this.root.innerHTML = `
       ${this.topBarHtml('しあい選択', true)}
-      <div style="flex:1; display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; padding:14px;">
-        <div style="border:2px solid #38bdf8; border-radius:16px; padding:16px; background:rgba(15,23,42,0.88); display:flex; flex-direction:column; justify-content:space-between;">
-          <div>
-            <div style="font-size:22px; font-weight:900;">div戦</div>
-            <div style="font-size:13px; color:#cbd5e1; margin-top:8px; line-height:1.5;">現在 <b>DIV ${s.division}</b><br>divに応じて相手が強くなる！</div>
-          </div>
-          <button id="start-div" style="padding:12px; border:none; border-radius:10px; background:#0ea5e9; color:#fff; font-size:15px; font-weight:900; cursor:pointer;">DIV挑戦</button>
-        </div>
+      <div style="flex:1; display:flex; flex-direction:column; gap:12px; padding:14px; overflow-y:auto;">
 
-        <div style="border:2px solid #f59e0b; border-radius:16px; padding:16px; background:rgba(120,53,15,0.38); display:flex; flex-direction:column; justify-content:space-between;">
-          <div>
-            <div style="font-size:20px; font-weight:900; color:#fde047;">ロードマップ</div>
-            <div style="font-size:12px; color:#fef08a; margin-top:8px; line-height:1.5;">
-              8連勝で<b>10連チケ</b>!<br>
-              現在 <b>${s.roadmapStreak || 0} 連勝中</b><br>
-              負けると0勝に戻る度胸試し！
+        <!-- 通常＆既存モード（4列） -->
+        <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:12px;">
+          <div style="border:2px solid #38bdf8; border-radius:16px; padding:14px; background:rgba(15,23,42,0.88); display:flex; flex-direction:column; justify-content:space-between; gap:10px;">
+            <div>
+              <div style="font-size:20px; font-weight:900;">div戦</div>
+              <div style="font-size:12px; color:#cbd5e1; margin-top:6px; line-height:1.5;">現在 <b>DIV ${s.division}</b><br>divに応じて相手が強くなる！</div>
             </div>
+            <button id="start-div" style="padding:11px; border:none; border-radius:10px; background:#0ea5e9; color:#fff; font-size:14px; font-weight:900; cursor:pointer;">DIV挑戦</button>
           </div>
-          <button id="open-roadmap" style="padding:12px; border:none; border-radius:10px; background:linear-gradient(90deg,#f59e0b,#ef4444); color:#fff; font-size:15px; font-weight:900; cursor:pointer;">挑戦する</button>
-        </div>
 
-        <div style="border:2px solid #facc15; border-radius:16px; padding:16px; background:rgba(113,63,18,0.32); display:flex; flex-direction:column; justify-content:space-between;">
-          <div>
-            <div style="font-size:20px; font-weight:900; color:#fde047;">コインイベント</div>
-            <div style="font-size:12px; color:#fef08a; margin-top:8px; line-height:1.5;">
-              勝利で<b>コイン300</b>GET!<br>
-              30分に1回受取可能<br>
-              <b style="color:${coinReady ? '#4ade80' : '#f87171'};">${coinText}</b>
+          <div style="border:2px solid #f59e0b; border-radius:16px; padding:14px; background:rgba(120,53,15,0.38); display:flex; flex-direction:column; justify-content:space-between; gap:10px;">
+            <div>
+              <div style="font-size:19px; font-weight:900; color:#fde047;">ロードマップ</div>
+              <div style="font-size:12px; color:#fef08a; margin-top:6px; line-height:1.5;">
+                8連勝で<b>10連チケ</b>!<br>
+                現在 <b>${s.roadmapStreak || 0} 連勝中</b><br>
+                負けると0勝に戻る度胸試し！
+              </div>
             </div>
+            <button id="open-roadmap" style="padding:11px; border:none; border-radius:10px; background:linear-gradient(90deg,#f59e0b,#ef4444); color:#fff; font-size:14px; font-weight:900; cursor:pointer;">挑戦する</button>
           </div>
-          <button id="start-event" style="padding:12px; border:none; border-radius:10px; background:#facc15; color:#0f172a; font-size:15px; font-weight:900; cursor:pointer;">イベント開始</button>
+
+          <div style="border:2px solid #facc15; border-radius:16px; padding:14px; background:rgba(113,63,18,0.32); display:flex; flex-direction:column; justify-content:space-between; gap:10px;">
+            <div>
+              <div style="font-size:19px; font-weight:900; color:#fde047;">コインイベント</div>
+              <div style="font-size:12px; color:#fef08a; margin-top:6px; line-height:1.5;">
+                勝利で<b>コイン300</b>GET!<br>
+                30分に1回受取可能<br>
+                <b style="color:${coinReady ? '#4ade80' : '#f87171'};">${coinText}</b>
+              </div>
+            </div>
+            <button id="start-event" style="padding:11px; border:none; border-radius:10px; background:#facc15; color:#0f172a; font-size:14px; font-weight:900; cursor:pointer;">イベント開始</button>
+          </div>
+
+          <div style="border:2px solid #94a3b8; border-radius:16px; padding:14px; background:rgba(15,23,42,0.88); display:flex; flex-direction:column; justify-content:space-between; gap:10px;">
+            <div>
+              <div style="font-size:20px; font-weight:900;">フリー戦</div>
+              <div style="font-size:12px; color:#cbd5e1; margin-top:6px; line-height:1.5;">自由に試合できるよ</div>
+              <select id="menu-formation" style="margin-top:8px; width:100%; background:#0f172a; color:#fff; border:1px solid #475569; border-radius:8px; padding:5px; font-weight:700;">
+                <option value="4-3-3" ${cfg.homeFormation === '4-3-3' ? 'selected' : ''}>4-3-3</option>
+                <option value="4-2-1-3" ${cfg.homeFormation === '4-2-1-3' ? 'selected' : ''}>4-2-1-3</option>
+              </select>
+            </div>
+            <button id="start-free" style="padding:11px; border:none; border-radius:10px; background:#2563eb; color:#fff; font-size:14px; font-weight:900; cursor:pointer;">KICK OFF</button>
+          </div>
         </div>
 
-        <div style="border:2px solid #94a3b8; border-radius:16px; padding:16px; background:rgba(15,23,42,0.88); display:flex; flex-direction:column; justify-content:space-between;">
-          <div>
-            <div style="font-size:22px; font-weight:900;">フリー戦</div>
-            <div style="font-size:12px; color:#cbd5e1; margin-top:8px; line-height:1.5;">自由に試合できるよ</div>
-            <select id="menu-formation" style="margin-top:10px; width:100%; background:#0f172a; color:#fff; border:1px solid #475569; border-radius:8px; padding:6px; font-weight:700;">
-              <option value="4-3-3" ${cfg.homeFormation === '4-3-3' ? 'selected' : ''}>4-3-3</option>
-              <option value="4-2-1-3" ${cfg.homeFormation === '4-2-1-3' ? 'selected' : ''}>4-2-1-3</option>
-            </select>
+        <!-- ★新モード（3列：3vs3ストリート / ボスラッシュ / 1on1） -->
+        <div style="font-size:13px; font-weight:900; color:#38bdf8; letter-spacing:0.06em; margin-top:4px;">★ NEW SPECIAL MODES</div>
+        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:12px;">
+          <div style="border:2px solid #22c55e; border-radius:16px; padding:16px; background:linear-gradient(135deg,rgba(20,83,45,0.45),rgba(15,23,42,0.92)); display:flex; flex-direction:column; justify-content:space-between; gap:10px;">
+            <div>
+              <div style="font-size:11px; font-weight:900; color:#4ade80;">NEW・高速少人数戦</div>
+              <div style="font-size:20px; font-weight:900; color:#fff; margin-top:2px;">3vs3 ストリート</div>
+              <div style="font-size:12px; color:#cbd5e1; margin-top:6px; line-height:1.5;">
+                狭いコートで<b>ドリブル＆1on1メイン</b>！<br>
+                報酬：限定スキル・ブースト / コイン
+              </div>
+            </div>
+            <button id="start-street3" style="padding:12px; border:none; border-radius:10px; background:linear-gradient(90deg,#22c55e,#16a34a); color:#fff; font-size:15px; font-weight:900; cursor:pointer;">3vs3 出撃!</button>
           </div>
-          <button id="start-free" style="padding:12px; border:none; border-radius:10px; background:#2563eb; color:#fff; font-size:15px; font-weight:900; cursor:pointer;">KICK OFF</button>
+
+          <div style="border:2px solid #ef4444; border-radius:16px; padding:16px; background:linear-gradient(135deg,rgba(127,29,29,0.5),rgba(15,23,42,0.92)); display:flex; flex-direction:column; justify-content:space-between; gap:10px;">
+            <div>
+              <div style="font-size:11px; font-weight:900; color:#fca5a5;">NEW・最強CPU戦</div>
+              <div style="font-size:20px; font-weight:900; color:#fff; margin-top:2px;">ボスラッシュ</div>
+              <div style="font-size:12px; color:#cbd5e1; margin-top:6px; line-height:1.5;">
+                特殊スキル持ちだらけの<b>異次元レジェンド戦</b>！<br>
+                報酬：レジェンド / EPIC指名契約権
+              </div>
+            </div>
+            <button id="start-boss" style="padding:12px; border:none; border-radius:10px; background:linear-gradient(90deg,#ef4444,#b91c1c); color:#fff; font-size:15px; font-weight:900; cursor:pointer;">ボスに挑む!</button>
+          </div>
+
+          <div style="border:2px solid #c084fc; border-radius:16px; padding:16px; background:linear-gradient(135deg,rgba(88,28,135,0.5),rgba(15,23,42,0.92)); display:flex; flex-direction:column; justify-content:space-between; gap:10px;">
+            <div>
+              <div style="font-size:11px; font-weight:900; color:#d8b4fe;">NEW・超短期決戦</div>
+              <div style="font-size:20px; font-weight:900; color:#fff; margin-top:2px;">1on1 キング</div>
+              <div style="font-size:12px; color:#cbd5e1; margin-top:6px; line-height:1.5;">
+                GK＋フィールド1人の<b>純粋1対1勝負</b>！<br>
+                報酬：連勝で特殊スキル付与＆強化素材
+              </div>
+            </div>
+            <button id="start-1on1" style="padding:12px; border:none; border-radius:10px; background:linear-gradient(90deg,#a855f7,#7e22ce); color:#fff; font-size:15px; font-weight:900; cursor:pointer;">1on1 勝負!</button>
+          </div>
         </div>
       </div>
     `;
@@ -754,8 +800,9 @@ window.GameMenu = {
       if (window.SoundFX) window.SoundFX.unlock();
       window.GameData.save.matchMode = mode;
       window.GameData.persist();
-      if (window.MATCH_CONFIG) {
-        window.MATCH_CONFIG.homeFormation = document.getElementById('menu-formation').value;
+      const formEl = document.getElementById('menu-formation');
+      if (window.MATCH_CONFIG && formEl) {
+        window.MATCH_CONFIG.homeFormation = formEl.value;
       }
       this.hide();
       this.onStartMatch();
@@ -763,6 +810,9 @@ window.GameMenu = {
     document.getElementById('start-div').addEventListener('click', () => launch('div'));
     document.getElementById('start-event').addEventListener('click', () => launch('event'));
     document.getElementById('start-free').addEventListener('click', () => launch('free'));
+    document.getElementById('start-street3').addEventListener('click', () => launch('street3'));
+    document.getElementById('start-boss').addEventListener('click', () => launch('boss'));
+    document.getElementById('start-1on1').addEventListener('click', () => launch('1on1'));
   },
 
   // 3. イーフト風チーム画面（ダブルタップで詳細モーダル表示）
@@ -1077,6 +1127,16 @@ window.GameMenu = {
       window.GameData.save.division--;
       window.GameData.save.coins += 20;
       rewardText = `DIV ${window.GameData.save.division} 昇格! 🪙 +20 / ミッション +1 PT（${newPts}/30）`;
+    } else if (isWin && mode === 'street3') {
+      window.GameData.save.coins += 100;
+      rewardText = `🔥 3vs3 勝利！🪙 +100 / ミッション +1 PT（${newPts}/30）`;
+    } else if (isWin && mode === 'boss') {
+      window.GameData.save.coins += 300;
+      window.GameData.save.gachaTickets = (window.GameData.save.gachaTickets || 0) + 1;
+      rewardText = `👑 ボス撃破！🪙 +300 ＆ 🎫 チケ1枚 / ミッション +1 PT（${newPts}/30）`;
+    } else if (isWin && mode === '1on1') {
+      window.GameData.save.coins += 80;
+      rewardText = `⚡ 1on1 勝利！🪙 +80 / ミッション +1 PT（${newPts}/30）`;
     }
     window.GameData.persist();
 
