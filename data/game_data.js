@@ -1,15 +1,33 @@
 // =========================================================
-// data/game_data.js（年末年始SP 200BOX・ペレ/シーマン/ネスタ/ヴァラン/ハキミ・シークレット対応 完全版）
+// data/game_data.js（超大型アプデ完全版）
+// ・新30BOX / 150BOX / 250BOX ラインナップ入れ替え
+// ・特殊スキル8種対応＆課金選手ステータス底上げ
+// ・ポジション適性エリア微増＆ロードマップAIブースト緩和
 // =========================================================
 
 window.GAME_STORAGE_KEY = 'cck_football_save_v1';
 
-// ★ガチャシーズンID
+// ★ガチャシーズンID（更新すると自動でフルリセット）
 window.CURRENT_BOX_SEASONS = {
   box200: 'newyear_2027_200',
-  box250: 'cross_meta_v1_250',
-  box150: 'cross_meta_v1_150',
-  box30:  'cross_meta_v1_30'
+  box250: 'super_major_v2_250',
+  box150: 'super_major_v2_150',
+  box30:  'super_major_v2_30'
+};
+
+// ★特殊スキル表示用ラベル＆説明（スカッド画面ダブルタップ用）
+window.SKILL_LABELS = {
+  blitz_curve:      { name: 'ブリッツカーブ',       desc: '急激に曲がって落ちる超絶カーブシュート' },
+  low_screamer:     { name: 'ロースクリーマー',     desc: '地を這う超威力のグラウンダーシュート' },
+  edge_cross:       { name: 'エッジクロス',         desc: '縦に鋭く急落下するピンポイントパス' },
+  power_tackle:     { name: 'パワータックル',       desc: '奪取時に相手を豪快に吹き飛ばし長時間硬直' },
+  shicless_dash:    { name: 'シクレスダッシュ',     desc: '守備時のダッシュ・プレスでスタミナ消費激減' },
+  momentum_dribble: { name: 'モメンタムドリブル',   desc: '敵ペナルティエリア内でドリブル速度＆キープ力大幅UP' },
+  magnet_feet:      { name: 'マグネットフィート',   desc: '周囲の相手が多いほど奪われにくくなる' },
+  bullet_head:      { name: 'バレットヘッド',       desc: '攻守両面でヘディングのリーチ・高さ・威力大幅UP' },
+  // 既存互換
+  aerial_king:      { name: 'バレットヘッド',       desc: '攻守両面でヘディングのリーチ・高さ・威力大幅UP' },
+  pinpoint_cross:   { name: 'エッジクロス',         desc: '縦に鋭く急落下するピンポイントパス' }
 };
 
 // ★ダブル・アップ・ロードマップ（8勝制）報酬テーブル
@@ -38,131 +56,136 @@ window.normalizeRole = function (role) {
 
 window.MASTER_PLAYERS = [
   // =========================================================
-  // ⚡ 年末年始スペシャル 200BOX 当たり枠（シークレット5体：ペレ・シーマン・ネスタ・ヴァラン・ハキミ）
+  // ⚡ 年末年始スペシャル 200BOX 当たり枠（既存維持・新スキル互換）
   // =========================================================
   {
     id: 'bt_pele', name: 'PELE (NY BT)', role: 'cf', positionDuet: ['cf', 'omf', 'lw', 'rw'], rarity: 'BIGTIME', height: 173, weight: 70,
-    skills: ['blitz_curve', 'aerial_king'],
-    stats: { speed: 99, shoot: 101, pass: 94, passAcc: 93, dribble: 103, heading: 92, defense: 60, stamina: 96 }
+    skills: ['blitz_curve', 'bullet_head'],
+    stats: { speed: 102, shoot: 104, pass: 96, passAcc: 95, dribble: 105, heading: 95, defense: 62, stamina: 98 }
   },
   {
     id: 'ep_seaman', name: 'D. SEAMAN', role: 'gk', positionDuet: ['gk'], rarity: 'EPIC', height: 193, weight: 92,
     skills: [],
-    stats: { speed: 70, shoot: 62, pass: 88, passAcc: 86, dribble: 66, heading: 68, defense: 99, stamina: 88 }
+    stats: { speed: 72, shoot: 64, pass: 90, passAcc: 88, dribble: 68, heading: 70, defense: 102, stamina: 90 }
   },
   {
-    id: 'ep_nesta', name: 'A. NESTA', role: 'cb', positionDuet: ['cb'], rarity: 'EPIC', height: 187, weight: 79,
-    skills: ['aerial_king'],
-    stats: { speed: 88, shoot: 68, pass: 82, passAcc: 82, dribble: 76, heading: 95, defense: 99, stamina: 94 }
+    id: 'ep_nesta', name: 'A. NESTA', role: 'cb', positionDuet: ['cb', 'dmf'], rarity: 'EPIC', height: 187, weight: 79,
+    skills: ['bullet_head'],
+    stats: { speed: 91, shoot: 70, pass: 84, passAcc: 84, dribble: 78, heading: 98, defense: 103, stamina: 96 }
   },
   {
-    id: 'ep_varane', name: 'R. VARANE', role: 'cb', positionDuet: ['cb'], rarity: 'EPIC', height: 191, weight: 81,
-    skills: ['aerial_king'],
-    stats: { speed: 92, shoot: 65, pass: 80, passAcc: 80, dribble: 74, heading: 94, defense: 97, stamina: 92 }
+    id: 'ep_varane', name: 'R. VARANE', role: 'cb', positionDuet: ['cb', 'rb'], rarity: 'EPIC', height: 191, weight: 81,
+    skills: ['bullet_head'],
+    stats: { speed: 95, shoot: 67, pass: 82, passAcc: 82, dribble: 76, heading: 97, defense: 100, stamina: 94 }
   },
   {
-    id: 'ep_hakimi', name: 'A. HAKIMI', role: 'rb', positionDuet: ['rb', 'rmf', 'rw'], rarity: 'EPIC', height: 181, weight: 73,
-    skills: ['pinpoint_cross'],
-    stats: { speed: 98, shoot: 80, pass: 90, passAcc: 90, dribble: 91, heading: 76, defense: 88, stamina: 97 }
+    id: 'ep_hakimi', name: 'A. HAKIMI', role: 'rb', positionDuet: ['rb', 'rmf', 'rw', 'lb'], rarity: 'EPIC', height: 181, weight: 73,
+    skills: ['edge_cross'],
+    stats: { speed: 102, shoot: 82, pass: 93, passAcc: 93, dribble: 94, heading: 78, defense: 91, stamina: 100 }
   },
 
   // =========================================================
-  // 250BOX 当たり枠（7人）
+  // 250BOX 当たり枠（7人：超大型アプデ記念レジェンド）
+  // ・本あたり：ベッカム（ブリッツカーブ & モメンタムドリブル）
+  // ・他6人（スキル各1個）
   // =========================================================
   {
-    id: 'bt_lahm', name: 'P. LAHM', role: 'rb', positionDuet: ['rb', 'lb', 'dmf'], rarity: 'BIGTIME', height: 170, weight: 66,
-    skills: ['pinpoint_cross'],
-    stats: { speed: 92, shoot: 78, pass: 95, passAcc: 97, dribble: 90, heading: 68, defense: 96, stamina: 98 }
+    id: 'bt_beckham', name: 'D. BECKHAM', role: 'rw', positionDuet: ['rw', 'cm', 'rmf', 'omf'], rarity: 'BIGTIME', height: 183, weight: 75,
+    skills: ['blitz_curve', 'momentum_dribble'],
+    stats: { speed: 95, shoot: 101, pass: 105, passAcc: 105, dribble: 99, heading: 80, defense: 78, stamina: 102 }
   },
   {
-    id: 'bt_carlos_x', name: 'R. CARLOS (CROSS)', role: 'lb', positionDuet: ['lb', 'lmf'], rarity: 'BIGTIME', height: 168, weight: 70,
-    skills: ['pinpoint_cross'],
-    stats: { speed: 98, shoot: 96, pass: 93, passAcc: 94, dribble: 89, heading: 72, defense: 88, stamina: 97 }
+    id: 'ep_batistuta', name: 'G. BATISTUTA', role: 'cf', positionDuet: ['cf', 'rw'], rarity: 'EPIC', height: 185, weight: 78,
+    skills: ['low_screamer'],
+    stats: { speed: 96, shoot: 104, pass: 84, passAcc: 82, dribble: 90, heading: 95, defense: 60, stamina: 94 }
   },
   {
-    id: 'ep_ueda', name: 'A. UEDA', role: 'cf', positionDuet: ['cf'], rarity: 'EPIC', height: 182, weight: 76,
-    skills: ['aerial_king'],
-    stats: { speed: 88, shoot: 94, pass: 78, passAcc: 76, dribble: 82, heading: 99, defense: 58, stamina: 90 }
+    id: 'ep_veron', name: 'J. VERON', role: 'cm', positionDuet: ['cm', 'dmf', 'omf'], rarity: 'EPIC', height: 186, weight: 80,
+    skills: ['edge_cross'],
+    stats: { speed: 88, shoot: 95, pass: 103, passAcc: 103, dribble: 92, heading: 80, defense: 84, stamina: 96 }
   },
   {
-    id: 'ep_koller', name: 'J. KOLLER', role: 'cf', positionDuet: ['cf'], rarity: 'EPIC', height: 202, weight: 100,
-    skills: ['aerial_king'],
-    stats: { speed: 78, shoot: 93, pass: 80, passAcc: 78, dribble: 74, heading: 99, defense: 62, stamina: 86 }
+    id: 'ep_bergkamp', name: 'D. BERGKAMP', role: 'cf', positionDuet: ['cf', 'omf', 'cm'], rarity: 'EPIC', height: 183, weight: 78,
+    skills: ['magnet_feet'],
+    stats: { speed: 91, shoot: 99, pass: 100, passAcc: 99, dribble: 103, heading: 78, defense: 62, stamina: 92 }
   },
   {
-    id: 'ep_beckham', name: 'D. BECKHAM', role: 'rw', positionDuet: ['rw', 'cm', 'rmf'], rarity: 'EPIC', height: 183, weight: 75,
-    skills: ['pinpoint_cross'],
-    stats: { speed: 84, shoot: 92, pass: 99, passAcc: 99, dribble: 85, heading: 76, defense: 72, stamina: 95 }
+    id: 'ep_stam', name: 'J. STAM', role: 'cb', positionDuet: ['cb', 'rb', 'dmf'], rarity: 'EPIC', height: 191, weight: 89,
+    skills: ['power_tackle'],
+    stats: { speed: 93, shoot: 74, pass: 80, passAcc: 80, dribble: 74, heading: 99, defense: 104, stamina: 97 }
   },
   {
-    id: 'bt_cr7', name: 'C. RONALDO (BT)', role: 'cf', positionDuet: ['cf', 'lw'], rarity: 'BIGTIME', height: 187, weight: 83,
-    skills: ['aerial_king'],
-    stats: { speed: 94, shoot: 98, pass: 84, passAcc: 82, dribble: 91, heading: 98, defense: 56, stamina: 92 }
+    id: 'ep_davids', name: 'E. DAVIDS', role: 'dmf', positionDuet: ['dmf', 'cm', 'lb'], rarity: 'EPIC', height: 169, weight: 68,
+    skills: ['shicless_dash'],
+    stats: { speed: 98, shoot: 86, pass: 90, passAcc: 89, dribble: 93, heading: 76, defense: 101, stamina: 105 }
   },
   {
-    id: 'ep_neuer', name: 'M. NEUER', role: 'gk', positionDuet: ['gk'], rarity: 'EPIC', height: 193, weight: 92,
-    skills: [],
-    stats: { speed: 74, shoot: 65, pass: 92, passAcc: 91, dribble: 72, heading: 70, defense: 96, stamina: 88 }
+    id: 'ep_kluivert', name: 'P. KLUIVERT', role: 'cf', positionDuet: ['cf', 'omf'], rarity: 'EPIC', height: 188, weight: 81,
+    skills: ['bullet_head'],
+    stats: { speed: 94, shoot: 97, pass: 88, passAcc: 86, dribble: 91, heading: 102, defense: 62, stamina: 93 }
   },
 
   // =========================================================
-  // 150BOX 当たり枠（3人：クロスゲー）
+  // 150BOX 当たり枠（3人：左利き＆キック・フィジカル職人）
+  // ・本あたり：アドリアーノ（マグネットフィート & ロースクリーマー）
+  // ・2個持ち枠：シニシャ・ミハイロヴィッチ（パワータックル & バレットヘッド）
+  // ・他1人：アルヴァロ・レコバ（ブリッツカーブ）
   // =========================================================
   {
-    id: 'ep_taa', name: 'T. A-ARNOLD', role: 'rb', positionDuet: ['rb', 'cm', 'dmf'], rarity: 'EPIC', height: 180, weight: 69,
-    skills: ['pinpoint_cross'],
-    stats: { speed: 87, shoot: 82, pass: 98, passAcc: 99, dribble: 84, heading: 70, defense: 82, stamina: 92 }
+    id: 'bt_adriano', name: 'ADRIANO', role: 'cf', positionDuet: ['cf', 'rw', 'lw'], rarity: 'BIGTIME', height: 189, weight: 87,
+    skills: ['magnet_feet', 'low_screamer'],
+    stats: { speed: 97, shoot: 104, pass: 86, passAcc: 84, dribble: 96, heading: 96, defense: 58, stamina: 95 }
   },
   {
-    id: 'ep_kostic', name: 'F. KOSTIC', role: 'lw', positionDuet: ['lw', 'lb', 'lmf'], rarity: 'EPIC', height: 184, weight: 82,
-    skills: ['pinpoint_cross'],
-    stats: { speed: 92, shoot: 82, pass: 93, passAcc: 95, dribble: 86, heading: 74, defense: 76, stamina: 96 }
+    id: 'ep_mihajlovic', name: 'S. MIHAJLOVIC', role: 'cb', positionDuet: ['cb', 'lb', 'dmf'], rarity: 'EPIC', height: 185, weight: 78,
+    skills: ['power_tackle', 'bullet_head'],
+    stats: { speed: 88, shoot: 97, pass: 96, passAcc: 97, dribble: 82, heading: 96, defense: 100, stamina: 95 }
   },
   {
-    id: 'ep_kluivert', name: 'P. KLUIVERT', role: 'cf', positionDuet: ['cf'], rarity: 'EPIC', height: 188, weight: 81,
-    skills: ['aerial_king'],
-    stats: { speed: 89, shoot: 92, pass: 84, passAcc: 82, dribble: 86, heading: 96, defense: 60, stamina: 88 }
-  },
-
-  // =========================================================
-  // 30BOX 当たり枠（1人：クロスが強いWG）
-  // =========================================================
-  {
-    id: 'hl_sane', name: 'L. SANE', role: 'rw', positionDuet: ['rw', 'lw'], rarity: 'HIGHLIGHT', height: 183, weight: 75,
-    skills: ['pinpoint_cross'],
-    stats: { speed: 95, shoot: 86, pass: 87, passAcc: 90, dribble: 91, heading: 70, defense: 58, stamina: 88 }
+    id: 'ep_recoba', name: 'A. RECOBA', role: 'omf', positionDuet: ['omf', 'lw', 'rw', 'cf'], rarity: 'EPIC', height: 179, weight: 75,
+    skills: ['blitz_curve'],
+    stats: { speed: 95, shoot: 98, pass: 97, passAcc: 98, dribble: 100, heading: 72, defense: 58, stamina: 90 }
   },
 
   // =========================================================
-  // 既存BIGTIME / EPIC / HIGHLIGHT
+  // 30BOX 当たり枠（1人：渋い職人・エマニュエル・プティ）
   // =========================================================
-  { id: 'bt_messi', name: 'L. MESSI (BT)', role: 'rw', positionDuet: ['rw', 'omf', 'cf'], rarity: 'BIGTIME', height: 170, weight: 72, skills: [], stats: { speed: 94, shoot: 98, pass: 99, passAcc: 98, dribble: 99, heading: 70, defense: 68, stamina: 88 } },
-  { id: 'bt_mbappe', name: 'K. MBAPPE (BT)', role: 'cf', positionDuet: ['cf', 'lw'], rarity: 'BIGTIME', height: 178, weight: 75, skills: [], stats: { speed: 99, shoot: 96, pass: 88, passAcc: 85, dribble: 95, heading: 80, defense: 66, stamina: 92 } },
-  { id: 'ep_ronaldinho', name: 'RONALDINHO', role: 'lw', positionDuet: ['lw', 'omf'], rarity: 'EPIC', height: 182, weight: 80, skills: [], stats: { speed: 92, shoot: 93, pass: 96, passAcc: 94, dribble: 99, heading: 74, defense: 62, stamina: 86 } },
-  { id: 'ep_maldini', name: 'P. MALDINI', role: 'cb', positionDuet: ['cb', 'lb'], rarity: 'EPIC', height: 186, weight: 85, skills: [], stats: { speed: 88, shoot: 72, pass: 84, passAcc: 82, dribble: 78, heading: 93, defense: 99, stamina: 94 } },
-  { id: 'ep_vieira', name: 'P. VIEIRA', role: 'dmf', positionDuet: ['dmf', 'cm'], rarity: 'EPIC', height: 192, weight: 83, skills: [], stats: { speed: 89, shoot: 82, pass: 86, passAcc: 84, dribble: 82, heading: 92, defense: 98, stamina: 97 } },
-  { id: 'ep_pirlo', name: 'A. PIRLO', role: 'cm', positionDuet: ['cm', 'dmf', 'omf'], rarity: 'EPIC', height: 177, weight: 68, skills: [], stats: { speed: 78, shoot: 88, pass: 99, passAcc: 99, dribble: 90, heading: 64, defense: 74, stamina: 86 } },
-  { id: 'ep_cafu', name: 'CAFU', role: 'rb', positionDuet: ['rb'], rarity: 'EPIC', height: 176, weight: 75, skills: [], stats: { speed: 95, shoot: 76, pass: 88, passAcc: 89, dribble: 86, heading: 72, defense: 89, stamina: 99 } },
-  { id: 'ep_carlos', name: 'R. CARLOS', role: 'lb', positionDuet: ['lb'], rarity: 'EPIC', height: 168, weight: 70, skills: [], stats: { speed: 97, shoot: 95, pass: 87, passAcc: 88, dribble: 86, heading: 70, defense: 85, stamina: 96 } },
-  { id: 'hl_haaland', name: 'E. HAALAND', role: 'cf', positionDuet: ['cf'], rarity: 'HIGHLIGHT', height: 195, weight: 88, skills: [], stats: { speed: 90, shoot: 94, pass: 74, passAcc: 72, dribble: 78, heading: 92, defense: 60, stamina: 86 } },
-  { id: 'hl_rodri', name: 'RODRI', role: 'dmf', positionDuet: ['dmf', 'cm'], rarity: 'HIGHLIGHT', height: 191, weight: 82, skills: [], stats: { speed: 78, shoot: 82, pass: 90, passAcc: 92, dribble: 80, heading: 86, defense: 92, stamina: 91 } },
-  { id: 'hl_vvd', name: 'VAN DIJK', role: 'cb', positionDuet: ['cb'], rarity: 'HIGHLIGHT', height: 193, weight: 92, skills: [], stats: { speed: 82, shoot: 72, pass: 80, passAcc: 78, dribble: 70, heading: 94, defense: 94, stamina: 87 } },
+  {
+    id: 'hl_petit', name: 'E. PETIT', role: 'dmf', positionDuet: ['dmf', 'cm', 'lb'], rarity: 'HIGHLIGHT', height: 185, weight: 79,
+    skills: ['shicless_dash'],
+    stats: { speed: 90, shoot: 84, pass: 91, passAcc: 92, dribble: 86, heading: 86, defense: 96, stamina: 101 }
+  },
 
   // =========================================================
-  // NORMAL（初期＆ハズレ枠）
+  // 既存BIGTIME / EPIC / HIGHLIGHT（ステータス底上げ＆適性微増）
+  // =========================================================
+  { id: 'bt_messi', name: 'L. MESSI (BT)', role: 'rw', positionDuet: ['rw', 'omf', 'cf', 'cm'], rarity: 'BIGTIME', height: 170, weight: 72, skills: [], stats: { speed: 96, shoot: 100, pass: 101, passAcc: 100, dribble: 102, heading: 72, defense: 70, stamina: 91 } },
+  { id: 'bt_mbappe', name: 'K. MBAPPE (BT)', role: 'cf', positionDuet: ['cf', 'lw', 'rw'], rarity: 'BIGTIME', height: 178, weight: 75, skills: [], stats: { speed: 102, shoot: 98, pass: 90, passAcc: 87, dribble: 97, heading: 82, defense: 68, stamina: 94 } },
+  { id: 'ep_ronaldinho', name: 'RONALDINHO', role: 'lw', positionDuet: ['lw', 'omf', 'cf'], rarity: 'EPIC', height: 182, weight: 80, skills: [], stats: { speed: 94, shoot: 95, pass: 98, passAcc: 96, dribble: 102, heading: 76, defense: 64, stamina: 89 } },
+  { id: 'ep_maldini', name: 'P. MALDINI', role: 'cb', positionDuet: ['cb', 'lb', 'rb'], rarity: 'EPIC', height: 186, weight: 85, skills: [], stats: { speed: 90, shoot: 74, pass: 86, passAcc: 84, dribble: 80, heading: 95, defense: 102, stamina: 96 } },
+  { id: 'ep_vieira', name: 'P. VIEIRA', role: 'dmf', positionDuet: ['dmf', 'cm', 'cb'], rarity: 'EPIC', height: 192, weight: 83, skills: [], stats: { speed: 91, shoot: 84, pass: 88, passAcc: 86, dribble: 84, heading: 94, defense: 101, stamina: 99 } },
+  { id: 'ep_pirlo', name: 'A. PIRLO', role: 'cm', positionDuet: ['cm', 'dmf', 'omf'], rarity: 'EPIC', height: 177, weight: 68, skills: [], stats: { speed: 80, shoot: 90, pass: 102, passAcc: 102, dribble: 92, heading: 66, defense: 76, stamina: 89 } },
+  { id: 'ep_cafu', name: 'CAFU', role: 'rb', positionDuet: ['rb', 'rmf', 'rw'], rarity: 'EPIC', height: 176, weight: 75, skills: [], stats: { speed: 97, shoot: 78, pass: 90, passAcc: 91, dribble: 88, heading: 74, defense: 91, stamina: 101 } },
+  { id: 'ep_carlos', name: 'R. CARLOS', role: 'lb', positionDuet: ['lb', 'lmf', 'lw'], rarity: 'EPIC', height: 168, weight: 70, skills: [], stats: { speed: 99, shoot: 98, pass: 89, passAcc: 90, dribble: 88, heading: 72, defense: 87, stamina: 98 } },
+  { id: 'hl_haaland', name: 'E. HAALAND', role: 'cf', positionDuet: ['cf', 'rw'], rarity: 'HIGHLIGHT', height: 195, weight: 88, skills: [], stats: { speed: 92, shoot: 96, pass: 76, passAcc: 74, dribble: 80, heading: 94, defense: 62, stamina: 88 } },
+  { id: 'hl_rodri', name: 'RODRI', role: 'dmf', positionDuet: ['dmf', 'cm', 'cb'], rarity: 'HIGHLIGHT', height: 191, weight: 82, skills: [], stats: { speed: 80, shoot: 84, pass: 92, passAcc: 94, dribble: 82, heading: 88, defense: 94, stamina: 93 } },
+  { id: 'hl_vvd', name: 'VAN DIJK', role: 'cb', positionDuet: ['cb', 'dmf'], rarity: 'HIGHLIGHT', height: 193, weight: 92, skills: [], stats: { speed: 84, shoot: 74, pass: 82, passAcc: 80, dribble: 72, heading: 96, defense: 96, stamina: 89 } },
+
+  // =========================================================
+  // NORMAL（初期＆ハズレ枠：適性エリアを少しだけ拡張）
   // =========================================================
   { id: 'n_gk1', name: 'ALISSON', role: 'gk', positionDuet: ['gk'], rarity: 'NORMAL', height: 193, weight: 91, skills: [], stats: { speed: 68, shoot: 60, pass: 82, passAcc: 80, dribble: 65, heading: 62, defense: 88, stamina: 82 } },
-  { id: 'n_lb1', name: 'T. HERNANDEZ', role: 'lb', positionDuet: ['lb'], rarity: 'NORMAL', height: 184, weight: 81, skills: [], stats: { speed: 88, shoot: 74, pass: 78, passAcc: 78, dribble: 80, heading: 74, defense: 78, stamina: 86 } },
-  { id: 'n_cb1', name: 'R. DIAS', role: 'cb', positionDuet: ['cb'], rarity: 'NORMAL', height: 187, weight: 83, skills: [], stats: { speed: 74, shoot: 62, pass: 72, passAcc: 72, dribble: 65, heading: 84, defense: 85, stamina: 82 } },
+  { id: 'n_lb1', name: 'T. HERNANDEZ', role: 'lb', positionDuet: ['lb', 'lw'], rarity: 'NORMAL', height: 184, weight: 81, skills: [], stats: { speed: 88, shoot: 74, pass: 78, passAcc: 78, dribble: 80, heading: 74, defense: 78, stamina: 86 } },
+  { id: 'n_cb1', name: 'R. DIAS', role: 'cb', positionDuet: ['cb', 'dmf'], rarity: 'NORMAL', height: 187, weight: 83, skills: [], stats: { speed: 74, shoot: 62, pass: 72, passAcc: 72, dribble: 65, heading: 84, defense: 85, stamina: 82 } },
   { id: 'n_cb2', name: 'E. MILITAO', role: 'cb', positionDuet: ['cb', 'rb'], rarity: 'NORMAL', height: 186, weight: 78, skills: [], stats: { speed: 82, shoot: 60, pass: 70, passAcc: 70, dribble: 68, heading: 82, defense: 83, stamina: 81 } },
   { id: 'n_rb1', name: 'J. KOUNDE', role: 'rb', positionDuet: ['rb', 'cb'], rarity: 'NORMAL', height: 180, weight: 75, skills: [], stats: { speed: 81, shoot: 62, pass: 76, passAcc: 76, dribble: 74, heading: 80, defense: 84, stamina: 83 } },
-  { id: 'n_dmf1', name: 'CASEMIRO', role: 'dmf', positionDuet: ['dmf', 'cb'], rarity: 'NORMAL', height: 185, weight: 84, skills: [], stats: { speed: 70, shoot: 74, pass: 78, passAcc: 77, dribble: 70, heading: 82, defense: 85, stamina: 82 } },
-  { id: 'n_cm1', name: 'PEDRI', role: 'cm', positionDuet: ['cm', 'omf'], rarity: 'NORMAL', height: 174, weight: 65, skills: [], stats: { speed: 80, shoot: 74, pass: 86, passAcc: 87, dribble: 88, heading: 60, defense: 72, stamina: 84 } },
+  { id: 'n_dmf1', name: 'CASEMIRO', role: 'dmf', positionDuet: ['dmf', 'cb', 'cm'], rarity: 'NORMAL', height: 185, weight: 84, skills: [], stats: { speed: 70, shoot: 74, pass: 78, passAcc: 77, dribble: 70, heading: 82, defense: 85, stamina: 82 } },
+  { id: 'n_cm1', name: 'PEDRI', role: 'cm', positionDuet: ['cm', 'omf', 'lw'], rarity: 'NORMAL', height: 174, weight: 65, skills: [], stats: { speed: 80, shoot: 74, pass: 86, passAcc: 87, dribble: 88, heading: 60, defense: 72, stamina: 84 } },
   { id: 'n_cm2', name: 'BELLINGHAM', role: 'cm', positionDuet: ['cm', 'omf', 'dmf'], rarity: 'NORMAL', height: 186, weight: 75, skills: [], stats: { speed: 82, shoot: 82, pass: 82, passAcc: 82, dribble: 84, heading: 80, defense: 80, stamina: 89 } },
-  { id: 'n_lw1', name: 'VINICIUS JR', role: 'lw', positionDuet: ['lw', 'cf'], rarity: 'NORMAL', height: 176, weight: 73, skills: [], stats: { speed: 91, shoot: 80, pass: 79, passAcc: 77, dribble: 91, heading: 64, defense: 58, stamina: 84 } },
-  { id: 'n_rw1', name: 'B. SAKA', role: 'rw', positionDuet: ['rw', 'lw'], rarity: 'NORMAL', height: 178, weight: 72, skills: [], stats: { speed: 86, shoot: 80, pass: 82, passAcc: 83, dribble: 86, heading: 68, defense: 68, stamina: 85 } },
-  { id: 'n_cf1', name: 'L. MARTINEZ', role: 'cf', positionDuet: ['cf'], rarity: 'NORMAL', height: 174, weight: 72, skills: [], stats: { speed: 82, shoot: 85, pass: 74, passAcc: 73, dribble: 82, heading: 82, defense: 64, stamina: 82 } },
-  { id: 'n_sub1', name: 'F. VALVERDE', role: 'cm', positionDuet: ['cm', 'rw', 'rb'], rarity: 'NORMAL', height: 182, weight: 78, skills: [], stats: { speed: 86, shoot: 83, pass: 81, passAcc: 80, dribble: 80, heading: 74, defense: 79, stamina: 92 } },
+  { id: 'n_lw1', name: 'VINICIUS JR', role: 'lw', positionDuet: ['lw', 'cf', 'rw'], rarity: 'NORMAL', height: 176, weight: 73, skills: [], stats: { speed: 91, shoot: 80, pass: 79, passAcc: 77, dribble: 91, heading: 64, defense: 58, stamina: 84 } },
+  { id: 'n_rw1', name: 'B. SAKA', role: 'rw', positionDuet: ['rw', 'lw', 'lb'], rarity: 'NORMAL', height: 178, weight: 72, skills: [], stats: { speed: 86, shoot: 80, pass: 82, passAcc: 83, dribble: 86, heading: 68, defense: 68, stamina: 85 } },
+  { id: 'n_cf1', name: 'L. MARTINEZ', role: 'cf', positionDuet: ['cf', 'omf'], rarity: 'NORMAL', height: 174, weight: 72, skills: [], stats: { speed: 82, shoot: 85, pass: 74, passAcc: 73, dribble: 82, heading: 82, defense: 64, stamina: 82 } },
+  { id: 'n_sub1', name: 'F. VALVERDE', role: 'cm', positionDuet: ['cm', 'rw', 'rb', 'dmf'], rarity: 'NORMAL', height: 182, weight: 78, skills: [], stats: { speed: 86, shoot: 83, pass: 81, passAcc: 80, dribble: 80, heading: 74, defense: 79, stamina: 92 } },
   { id: 'n_sub2', name: 'R. LEAO', role: 'lw', positionDuet: ['lw', 'cf'], rarity: 'NORMAL', height: 188, weight: 81, skills: [], stats: { speed: 92, shoot: 80, pass: 76, passAcc: 75, dribble: 88, heading: 78, defense: 55, stamina: 80 } },
   { id: 'n_sub3', name: 'D. RICE', role: 'dmf', positionDuet: ['dmf', 'cm', 'cb'], rarity: 'NORMAL', height: 188, weight: 80, skills: [], stats: { speed: 78, shoot: 74, pass: 81, passAcc: 82, dribble: 76, heading: 82, defense: 84, stamina: 88 } }
 ];
@@ -170,9 +193,9 @@ window.MASTER_PLAYERS = [
 // 各BOX専用の当たり選手プール
 window.GACHA_POOLS = {
   box200: ['bt_pele', 'ep_seaman', 'ep_nesta', 'ep_varane', 'ep_hakimi'],
-  box250: ['bt_lahm', 'bt_carlos_x', 'ep_ueda', 'ep_koller', 'ep_beckham', 'bt_cr7', 'ep_neuer'],
-  box150: ['ep_taa', 'ep_kostic', 'ep_kluivert'],
-  box30:  ['hl_sane']
+  box250: ['bt_beckham', 'ep_batistuta', 'ep_veron', 'ep_bergkamp', 'ep_stam', 'ep_davids', 'ep_kluivert'],
+  box150: ['bt_adriano', 'ep_mihajlovic', 'ep_recoba'],
+  box30:  ['hl_petit']
 };
 
 window.GameData = {
@@ -234,7 +257,6 @@ window.GameData = {
     try { localStorage.setItem(window.GAME_STORAGE_KEY, JSON.stringify(this.save)); } catch (e) {}
   },
 
-  // ★seasonId不一致または期限切れで自動フルリセット！
   checkBoxResets() {
     const now = Date.now();
     const seasons = window.CURRENT_BOX_SEASONS;
@@ -254,7 +276,6 @@ window.GameData = {
     this.persist();
   },
 
-  // ★イベントコインは30分に1回受け取りOK！
   canClaimEventCoin() {
     const cooldown = 30 * 60 * 1000;
     return (Date.now() - (this.save.lastEventCoinAt || 0)) >= cooldown;
@@ -277,20 +298,20 @@ window.GameData = {
     return true;
   },
 
-  // ★ダブル・アップ・ロードマップ（8勝制）のヘルパー
   getRoadmapReward(streak) {
     if (streak <= 0) return null;
     const idx = Math.min(8, Math.max(1, streak)) - 1;
     return window.ROADMAP_REWARDS[idx];
   },
 
+  // ★ステータス暴力から脱却：最大でも1.12倍までに抑え、賢さで勝負する
   getRoadmapAiBoost(stage) {
     const st = Math.max(1, Math.min(8, Number(stage) || 1));
     if (st <= 4) return 1.0;
-    if (st === 5) return 1.12;
-    if (st === 6) return 1.18;
-    if (st === 7) return 1.28;
-    return 1.38;
+    if (st === 5) return 1.03;
+    if (st === 6) return 1.06;
+    if (st === 7) return 1.09;
+    return 1.12;
   },
 
   getAwayTeamByRoadmapStage(stage = 1) {
@@ -301,8 +322,8 @@ window.GameData = {
     if (st === 3) return this.getAwayTeamByDivision(2);
     if (st === 4) return this.getAwayTeamByDivision(1);
     return [
-      'ep_neuer', 'bt_carlos_x', 'hl_vvd', 'ep_maldini', 'bt_lahm',
-      'ep_vieira', 'ep_pirlo', 'ep_taa', 'ep_beckham', 'bt_messi', 'bt_cr7'
+      'ep_seaman', 'ep_carlos', 'ep_stam', 'ep_nesta', 'ep_hakimi',
+      'ep_davids', 'ep_veron', 'ep_mihajlovic', 'bt_beckham', 'bt_adriano', 'bt_pele'
     ].map(pick);
   },
 
@@ -446,7 +467,7 @@ window.GameData = {
     if (d <= 7 && d >= 5) {
       const team = [...baseNormal];
       if (d <= 7) team[10] = 'hl_haaland';
-      if (d <= 6) team[5]  = 'hl_rodri';
+      if (d <= 6) team[5]  = 'hl_petit';
       if (d <= 5) team[2]  = 'hl_vvd';
       return team.map(pick);
     }
@@ -454,24 +475,24 @@ window.GameData = {
     if (d <= 4 && d >= 2) {
       const team = [
         'n_gk1', 'n_lb1', 'hl_vvd', 'ep_maldini', 'n_rb1',
-        'hl_rodri', 'ep_pirlo', 'n_cm2', 'ep_ronaldinho', 'hl_sane', 'hl_haaland'
+        'hl_rodri', 'ep_pirlo', 'n_cm2', 'ep_ronaldinho', 'ep_recoba', 'hl_haaland'
       ];
       if (d <= 3) {
         team[1] = 'ep_carlos';
         team[4] = 'ep_cafu';
       }
       if (d <= 2) {
-        team[0] = 'ep_neuer';
+        team[0] = 'ep_seaman';
         team[5] = 'ep_vieira';
-        team[10] = 'ep_ueda';
+        team[10] = 'ep_batistuta';
       }
       return team.map(pick);
     }
 
     if (d === 1) {
       return [
-        'ep_neuer', 'bt_carlos_x', 'hl_vvd', 'ep_maldini', 'bt_lahm',
-        'ep_vieira', 'ep_pirlo', 'ep_taa', 'ep_kostic', 'bt_messi', 'bt_cr7'
+        'ep_seaman', 'ep_carlos', 'hl_vvd', 'ep_maldini', 'ep_hakimi',
+        'ep_vieira', 'ep_veron', 'ep_mihajlovic', 'ep_recoba', 'bt_messi', 'bt_adriano'
       ].map(pick);
     }
 
@@ -490,7 +511,6 @@ window.GameData = {
     return `${m}:${String(s).padStart(2, '0')}`;
   },
 
-  // ★box200（初回10連無料・以降500コイン・チケ5枚）対応版 pullGacha
   pullGacha(boxType, count, isFree = false, useTicket = false) {
     const box = this.save[boxType];
     if (!box || box.remaining < count) return { error: 'BOXの残りが足りません' };
