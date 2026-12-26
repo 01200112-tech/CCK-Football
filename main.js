@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（守備弱体化＆ダブル・アップ・ロードマップ連動完全版）
+// main.js（後ろ寄せ対応＆奪取時ふっとばし・0.5秒硬直完全版）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -536,7 +536,6 @@ const GameApp = {
       ? window.GameData.save.slotCoords
       : null;
 
-    // ★ロードマップ戦ならステージ別チーム、それ以外はDivision連動チーム
     const matchMode = (hasGameData && window.GameData.save.matchMode) ? window.GameData.save.matchMode : 'free';
     const currentDiv = (hasGameData && window.GameData.save.division) ? window.GameData.save.division : 10;
     let awayRoster = [];
@@ -628,6 +627,7 @@ const GameApp = {
         slideRecoveryTimer: 0,
         slideWonBall: false,
         stealCooldown: 0,
+        fallTimer: 0,
         slideVx: 0,
         slideVz: 0,
         headerTimer: 0,
@@ -657,6 +657,7 @@ const GameApp = {
       p.slideRecoveryTimer = 0;
       p.slideWonBall = false;
       p.stealCooldown = 0;
+      p.fallTimer = 0;
       p.headerTimer = 0;
       p._headerFxSpawned = false;
       p.receiveTimer = 0;
@@ -961,8 +962,6 @@ const GameApp = {
     else if (act.type === 'curve') this.doPlayerShoot(p, true, act.power);
   },
 
-  // ★インターセプト範囲＆通常ピックアップ範囲を弱体化（パスが通りやすく）
-  // ★インターセプト範囲＆通常ピックアップ範囲（後ろからの奪取にもギリギリ届くように調整）
   checkLooseBallPickup() {
     if (this.ball.owner || this.ball.kickIgnoreTimer > 0 || this.ball.inGoalNet) return;
 
@@ -975,6 +974,7 @@ const GameApp = {
 
     for (let i = 0; i < this.allPlayers.length; i++) {
       const p = this.allPlayers[i];
+      if (p.fallTimer > 0) continue; // ★転倒・硬直中は拾えない
       const isGK = p.role === 'gk';
 
       if (isGK) {
@@ -1120,7 +1120,6 @@ const GameApp = {
           targetVx = (inp.x * moveSpd * 0.88 + assistVx) * 0.62;
           targetVz = (inp.z * moveSpd * 0.88 + assistVz) * 0.62;
 
-          // ★後ろ向きの保持者でもギリギリ届くように、ボール距離と保持者本体距離の両方で判定！
           const defScale = (this.activePlayer.phys && this.activePlayer.phys.defenseScale) ? this.activePlayer.phys.defenseScale : 1.0;
           const ownerShield = (this.ball.owner && this.ball.owner.phys && this.ball.owner.phys.dribbleShield)
             ? this.ball.owner.phys.dribbleShield
@@ -1133,7 +1132,11 @@ const GameApp = {
 
           if (this.ball.owner && this.ball.owner.team === 'away' && (bDist < stealRange || oDist < bodyStealRange)) {
             const prevOwner = this.ball.owner;
-            prevOwner.stealCooldown = 1.1;
+            if (window.AITactics && window.AITactics.applyStealKnockback) {
+              window.AITactics.applyStealKnockback(prevOwner, this.activePlayer, 0.5, 6.2);
+            } else {
+              prevOwner.stealCooldown = 1.1;
+            }
             this.ball.owner = this.activePlayer;
             this.ball.lastKicker = this.activePlayer;
             this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
