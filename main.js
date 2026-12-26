@@ -1,10 +1,11 @@
 // =========================================================
-// main.js（超大型アプデ完全版：新3モード対応）
-// ・新3モード：3vs3 ストリート / ボスラッシュ / 1on1 キング 完全実装
-// ・特殊スキル8種すべてを物理＆ロジックで完全配線（エフェクトなし）
-// ・ブリッツカーブ大幅強化 / ロースクリーマー / エッジクロス
-// ・パワータックル / シクレスダッシュ（守備限定） / モメンタムドリブル
-// ・マグネットフィート / バレットヘッド
+// main.js（超大型アプデ完全版：3大フェイント・体の向き・能力値ドリブル・守備慣性）
+// ・ダブルタッチ（DASH進行方向フリック → 左スティック進行方向フリック）
+// ・チョップタッチ（DASH長押し中 → 左スティックフリック）
+// ・シュートキャンセル（シュートチャージ中 → 左スティックフリック）
+// ・体の向きによるシュート／パスの角度ペナルティ
+// ・守備ダッシュ慣性（急反転しづらくし、1対1で抜ける駆け引きを強化）
+// ・能力値連動ドリブル（runCycleに合わせたタッチ＆転がり）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -41,6 +42,21 @@ const GameApp = {
   touchDash: false,
   touchMatchUp: false,
   lastControlMode: null,
+
+  // ★3大フェイント用ステート
+  feintState: {
+    dashFlickTimer: 0,
+    dashFlickDirX: 0,
+    dashFlickDirZ: 0,
+    lastLeftFlickTime: 0,
+    prevStickX: 0,
+    prevStickZ: 0,
+    prevStickMag: 0,
+    dashStartX: 0,
+    dashStartY: 0,
+    dashPointerId: null,
+    dashFlickSent: false
+  },
 
   chargeState: {
     active: false,
@@ -116,12 +132,119 @@ const GameApp = {
       setBtn('btn-pass', 'PASS', '↑FLY');
       setBtn('btn-through', 'THRU', '');
       setBtn('btn-shoot', 'SHOOT', '↓CURVE');
-      setBtn('btn-dash', 'DASH', '');
+      setBtn('btn-dash', 'DASH', 'フリック');
     } else {
       setBtn('btn-pass', 'SWITCH', '切替');
       setBtn('btn-through', 'MATCH', '長押し');
       setBtn('btn-shoot', 'SLIDE', '');
       setBtn('btn-dash', 'DASH', '');
+    }
+  },
+
+  // ★近くの守備選手にフェイントの「逆を突かれた硬直」を与える
+  stunNearbyDefenders(attacker, radius = 4.2, stunSec = 0.28) {
+    const foes = attacker.team === 'home' ? this.awayPlayers : this.homePlayers;
+    for (let i = 0; i < foes.length; i++) {
+      const d = foes[i];
+      if (d.role === 'gk') continue;
+      const dist = Math.hypot(d.x - attacker.x, d.z - attacker.z);
+      if (dist < radius) {
+        d.stealCooldown = Math.max(d.stealCooldown || 0, stunSec + 0.35);
+        d.vx *= 0.35;
+        d.vz *= 0.35;
+      }
+    }
+  },
+
+  // ★1. ダブルタッチ
+  triggerDoubleTouch(p, fx, fz) {
+    if (!p || p.feintTimer > 0) return;
+    p.feintTimer = 0.26;
+    p.feintType = 'double_touch';
+    p.stealCooldown = Math.max(p.stealCooldown || 0, 0.32);
+
+    const len = Math.max(0.01, Math.hypot(fx, fz));
+    const dx = fx / len;
+    const dz = fz / len;
+    const spd = ((p.phys && p.phys.dribbleSpeed) ? p.phys.dribbleSpeed : 8.2) * 1.48;
+    p.vx = dx * spd;
+    p.vz = dz * spd;
+    p.facingX = dx;
+    p.facingZ = dz;
+
+    this.stunNearbyDefenders(p, 4.4, 0.34);
+    if (window.SoundFX) window.SoundFX.playBounce(2.2);
+  },
+
+  // ★2. チョップタッチ
+  triggerChopTouch(p, fx, fz) {
+    if (!p || p.feintTimer > 0) return;
+    p.feintTimer = 0.22;
+    p.feintType = 'chop_touch';
+
+    const len = Math.max(0.01, Math.hypot(fx, fz));
+    const dx = fx / len;
+    const dz = fz / len;
+    const spd = ((p.phys && p.phys.dribbleSpeed) ? p.phys.dribbleSpeed : 8.2) * 1.38;
+    p.vx = dx * spd;
+    p.vz = dz * spd;
+    p.facingX = dx;
+    p.facingZ = dz;
+
+    this.stunNearbyDefenders(p, 3.8, 0.24);
+    if (window.SoundFX) window.SoundFX.playBounce(1.8);
+  },
+
+  // ★3. シュートキャンセル
+  triggerShootCancel(p, fx, fz) {
+    if (!p) return;
+    p.feintTimer = 0.24;
+    p.feintType = 'shoot_cancel';
+
+    const len = Math.max(0.01, Math.hypot(fx, fz));
+    const dx = fx / len;
+    const dz = fz / len;
+    const spd = ((p.phys && p.phys.dribbleSpeed) ? p.phys.dribbleSpeed : 8.2) * 1.34;
+    p.vx = dx * spd;
+    p.vz = dz * spd;
+    p.facingX = dx;
+    p.facingZ = dz;
+
+    this.stunNearbyDefenders(p, 4.8, 0.42);
+    if (window.SoundFX) window.SoundFX.playBounce(1.5);
+  },
+
+  // ★左スティックのフリック判定 → 3大フェイントへ振り分け
+  onLeftStickFlick(fx, fz) {
+    if (this.state !== 'playing' || !this.activePlayer) return;
+    const p = this.activePlayer;
+    if (this.ball.owner !== p) return;
+
+    const now = performance.now();
+    if (now - this.feintState.lastLeftFlickTime < 260) return;
+    this.feintState.lastLeftFlickTime = now;
+
+    // 1. シュートキャンセル（シュートチャージ中に左手フリック）
+    if (this.chargeState.active && (this.chargeState.type === 'shoot' || this.chargeState.type === 'curve')) {
+      this.resetCharge();
+      this.pendingAction = null;
+      this.triggerShootCancel(p, fx, fz);
+      return;
+    }
+
+    // 2. ダブルタッチ（DASHを進行方向にフリックした後、左スティックも進行方向にフリック）
+    if (this.feintState.dashFlickTimer > 0) {
+      const fDot = fx * p.facingX + fz * p.facingZ;
+      if (fDot > 0.35) {
+        this.feintState.dashFlickTimer = 0;
+        this.triggerDoubleTouch(p, fx, fz);
+        return;
+      }
+    }
+
+    // 3. チョップタッチ（DASH長押し中に左スティックをフリック）
+    if (this.touchDash || this.keys['ShiftLeft'] || this.keys['ShiftRight']) {
+      this.triggerChopTouch(p, fx, fz);
     }
   },
 
@@ -163,8 +286,22 @@ const GameApp = {
           dy = (dy / dist) * maxR;
         }
         stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
-        this.touchVec.x = dx / maxR;
-        this.touchVec.z = dy / maxR;
+        const nx = dx / maxR;
+        const nz = dy / maxR;
+        const mag = Math.hypot(nx, nz);
+
+        // ★素早い倒し込み・方向転換をフリックとして検出
+        const deltaMag = Math.hypot(nx - this.feintState.prevStickX, nz - this.feintState.prevStickZ);
+        if (mag > 0.62 && (this.feintState.prevStickMag < 0.38 || deltaMag > 0.72)) {
+          this.onLeftStickFlick(nx / mag, nz / mag);
+        }
+
+        this.feintState.prevStickX = nx;
+        this.feintState.prevStickZ = nz;
+        this.feintState.prevStickMag = mag;
+
+        this.touchVec.x = nx;
+        this.touchVec.z = nz;
         this.touchVec.active = dist > 6;
       };
 
@@ -174,6 +311,9 @@ const GameApp = {
         this.touchVec.x = 0;
         this.touchVec.z = 0;
         this.touchVec.active = false;
+        this.feintState.prevStickX = 0;
+        this.feintState.prevStickZ = 0;
+        this.feintState.prevStickMag = 0;
       };
 
       stickZone.addEventListener('pointerdown', (e) => {
@@ -300,15 +440,42 @@ const GameApp = {
       btnShoot.addEventListener('pointercancel', () => { btnShoot.classList.remove('pressed'); this.resetCharge(); });
     }
 
+    // ★DASHボタン：長押しダッシュ ＋ 進行方向フリックでダブルタッチ受付開始
     const btnDash = document.getElementById('btn-dash');
     if (btnDash) {
       btnDash.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         this.touchDash = true;
+        this.feintState.dashStartX = e.clientX;
+        this.feintState.dashStartY = e.clientY;
+        this.feintState.dashPointerId = e.pointerId;
+        this.feintState.dashFlickSent = false;
         btnDash.classList.add('pressed');
+      });
+      btnDash.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== this.feintState.dashPointerId || this.feintState.dashFlickSent) return;
+        if (this.state !== 'playing' || !this.activePlayer || this.ball.owner !== this.activePlayer) return;
+
+        const dx = e.clientX - this.feintState.dashStartX;
+        const dy = e.clientY - this.feintState.dashStartY;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 20) {
+          const fx = dx / dist;
+          const fz = dy / dist;
+          const p = this.activePlayer;
+          const dot = fx * p.facingX + fz * p.facingZ;
+          if (dot > 0.3) {
+            this.feintState.dashFlickSent = true;
+            this.feintState.dashFlickTimer = 0.55;
+            this.feintState.dashFlickDirX = fx;
+            this.feintState.dashFlickDirZ = fz;
+          }
+        }
       });
       const endDash = () => {
         this.touchDash = false;
+        this.feintState.dashPointerId = null;
+        this.feintState.dashFlickSent = false;
         btnDash.classList.remove('pressed');
       };
       btnDash.addEventListener('pointerup', endDash);
@@ -551,7 +718,6 @@ const GameApp = {
 
     let awayRoster = [];
     if (matchMode === 'boss' && Array.isArray(window.PLAYER_DB)) {
-      // ★ボスラッシュ：特殊スキル持ちのEPIC / BIGTIMEを優先編成
       const legends = window.PLAYER_DB.filter(pl => (pl.rarity === 'BIGTIME' || pl.rarity === 'EPIC') && Array.isArray(pl.skills) && pl.skills.length > 0);
       const others = window.PLAYER_DB.filter(pl => pl.rarity === 'EPIC' || pl.rarity === 'BIGTIME');
       const pool = legends.length >= 11 ? legends : [...legends, ...others];
@@ -567,7 +733,8 @@ const GameApp = {
       awayRoster = (window.PLAYER_UTILS && window.PLAYER_UTILS.getDefaultTeam) ? window.PLAYER_UTILS.getDefaultTeam('away') : [];
     }
 
-    const SPEED_SCALE = matchMode === 'street3' ? 0.92 : (matchMode === '1on1' ? 0.90 : 0.8);
+    const SPEED_SCALE = matchMode === 'street3' ? 0.92 : 0.8;
+    const bossBoost = (matchMode === 'boss') ? 1.06 : 1.0;
     const PITCH_SCALE = 1.2;
 
     const createPlayerObj = (slot, idx, team, roster) => {
@@ -598,18 +765,16 @@ const GameApp = {
         };
       }
 
-      const bossBoost = (!isHome && matchMode === 'boss') ? 1.12 : 1.0;
-
       const phys = {
         ...rawPhys,
-        maxSpeed: rawPhys.maxSpeed * SPEED_SCALE * bossBoost,
-        dribbleSpeed: (rawPhys.dribbleSpeed || rawPhys.maxSpeed) * SPEED_SCALE * bossBoost,
+        maxSpeed: rawPhys.maxSpeed * SPEED_SCALE * (isHome ? 1.0 : bossBoost),
+        dribbleSpeed: (rawPhys.dribbleSpeed || rawPhys.maxSpeed) * SPEED_SCALE * (isHome ? 1.0 : bossBoost),
         dribbleShield: rawPhys.dribbleShield || 1.0,
         passPower: rawPhys.passPower || 1.0,
         passAccuracy: rawPhys.passAccuracy || 0.92,
         headingPower: rawPhys.headingPower || 1.0,
         aerialReach: rawPhys.aerialReach || 0,
-        defenseScale: (rawPhys.defenseScale || 1.0) * bossBoost,
+        defenseScale: (rawPhys.defenseScale || 1.0) * (isHome ? 1.0 : bossBoost),
         staminaScale: rawPhys.staminaScale || 1.0
       };
 
@@ -638,6 +803,8 @@ const GameApp = {
         slideRecoveryTimer: 0,
         slideWonBall: false,
         stealCooldown: 0,
+        feintTimer: 0,
+        feintType: null,
         fallTimer: 0,
         knockVx: 0,
         knockVz: 0,
@@ -653,15 +820,7 @@ const GameApp = {
     const fullHome = homeForm.map((slot, i) => createPlayerObj(slot, i, 'home', homeRoster));
     const fullAway = awayForm.map((slot, i) => createPlayerObj(slot, i, 'away', awayRoster));
 
-    // ★新モードに応じた人数絞り込み
-    if (matchMode === '1on1') {
-      const hGK = fullHome.find(p => p.role === 'gk') || fullHome[0];
-      const hCF = fullHome.find(p => p.role === 'cf') || fullHome[fullHome.length - 1];
-      const aGK = fullAway.find(p => p.role === 'gk') || fullAway[0];
-      const aCF = fullAway.find(p => p.role === 'cf') || fullAway[fullAway.length - 1];
-      this.homePlayers = [hGK, hCF];
-      this.awayPlayers = [aGK, aCF];
-    } else if (matchMode === 'street3') {
+    if (matchMode === 'street3') {
       const pick3 = (arr) => {
         const gk = arr.find(p => p.role === 'gk') || arr[0];
         const cf = arr.find(p => p.role === 'cf') || arr[arr.length - 1];
@@ -693,6 +852,8 @@ const GameApp = {
       p.slideRecoveryTimer = 0;
       p.slideWonBall = false;
       p.stealCooldown = 0;
+      p.feintTimer = 0;
+      p.feintType = null;
       p.fallTimer = 0;
       p.knockVx = 0;
       p.knockVz = 0;
@@ -805,8 +966,8 @@ const GameApp = {
     this.setTouchVisible(true);
     window.MatchHUD.show();
     const mode = (window.GameData && window.GameData.save && window.GameData.save.matchMode) ? window.GameData.save.matchMode : 'free';
-    const banner = mode === 'street3' ? '3vs3 KICK OFF!' : (mode === '1on1' ? '1on1 KICK OFF!' : (mode === 'boss' ? 'BOSS MATCH!' : 'KICK OFF!'));
-    const bColor = mode === 'boss' ? '#ef4444' : (mode === '1on1' ? '#c084fc' : (mode === 'street3' ? '#4ade80' : '#38bdf8'));
+    const banner = mode === 'street3' ? '3vs3 KICK OFF!' : (mode === 'boss' ? 'BOSS MATCH!' : 'KICK OFF!');
+    const bColor = mode === 'boss' ? '#ef4444' : (mode === 'street3' ? '#4ade80' : '#38bdf8');
     window.MatchHUD.showBanner(banner, 1.2, bColor);
     if (window.SoundFX) window.SoundFX.playWhistle(false);
   },
@@ -893,6 +1054,22 @@ const GameApp = {
     else if (inp.z > 0.2) targetZ = halfGW * 0.75;
     else targetZ = p.z >= 0 ? -halfGW * 0.72 : halfGW * 0.72;
 
+    // ★体の向きとゴール方向の角度ペナルティ（後ろ向きシュートは威力・精度ダウン）
+    const gdx = goalX - p.x;
+    const gdz = targetZ - p.z;
+    const gDist = Math.max(0.1, Math.hypot(gdx, gdz));
+    const facingDot = (p.facingX * gdx + p.facingZ * gdz) / gDist;
+    let bodyPowerMult = 1.0;
+    if (facingDot < 0.0) {
+      // ほぼ真後ろ〜斜め後ろ向き
+      bodyPowerMult = 0.52;
+      targetZ += (Math.random() - 0.5) * 6.5;
+    } else if (facingDot < 0.45) {
+      // 真横付近
+      bodyPowerMult = 0.80;
+      targetZ += (Math.random() - 0.5) * 2.2;
+    }
+
     let curve = 0;
     let topSpin = 0.45 + pw * 0.35;
     let isBlitz = false;
@@ -908,7 +1085,7 @@ const GameApp = {
           targetZ = -halfGW * 0.44;
           curve = (1.95 + pw * 1.15);
         }
-        topSpin = 2.9 + pw * 1.6;
+        topSpin = 0.75 + pw * 0.42;
       } else {
         if (p.z >= 0) {
           targetZ = halfGW * 0.52;
@@ -917,7 +1094,7 @@ const GameApp = {
           targetZ = -halfGW * 0.52;
           curve = (0.65 + pw * 0.45);
         }
-        topSpin = 0.75 + pw * 0.45;
+        topSpin = 0.65 + pw * 0.35;
       }
     } else if (hasLowScreamer) {
       isLow = true;
@@ -928,14 +1105,15 @@ const GameApp = {
     }
 
     const baseKick = p.phys ? p.phys.kickSpeed : 38;
-    const shootSpeed = isBlitz
+    const rawSpeed = isBlitz
       ? baseKick * (1.18 + pw * 0.62)
       : (isLow
         ? baseKick * (1.30 + pw * 0.80)
         : (isCurve ? baseKick * (1.02 + pw * 0.50) : baseKick * (1.12 + pw * 0.78)));
+    const shootSpeed = rawSpeed * bodyPowerMult;
 
     const loftY = isBlitz
-      ? (5.2 + pw * 4.0)
+      ? (5.2 + pw * 3.8)
       : (isLow
         ? 0.16
         : (isCurve ? (2.6 + pw * 2.4) : (2.2 + pw * 3.2)));
@@ -1000,13 +1178,35 @@ const GameApp = {
     }
   },
 
+  // ★能力値連動ドリブル（ただの走りから脱却）
   updateBallAttachment() {
     const owner = this.ball.owner;
     if (!owner) return;
-    const offset = 0.72;
-    this.ball.x = owner.x + owner.facingX * offset;
-    this.ball.z = owner.z + owner.facingZ * offset;
-    this.ball.y = window.PITCH_CONST.BALL_R;
+
+    const spd = Math.hypot(owner.vx || 0, owner.vz || 0);
+    const isMoving = spd > 0.6;
+    const baseDrib = (owner.phys && owner.phys.dribbleSpeed) ? owner.phys.dribbleSpeed : 7.5;
+    const isDash = isMoving && spd > baseDrib * 1.05;
+
+    const touchWave = isMoving ? Math.abs(Math.sin((owner.runCycle || 0) * 1.35)) : 0;
+    const baseOffset = 0.62;
+    const pushDist = isDash ? 0.68 : (isMoving ? 0.34 : 0.0);
+    const offset = baseOffset + touchWave * pushDist;
+
+    const sideWave = isMoving ? Math.sin((owner.runCycle || 0) * 0.68) * 0.14 : 0;
+    const sideX = -owner.facingZ * sideWave;
+    const sideZ = owner.facingX * sideWave;
+
+    const targetX = owner.x + owner.facingX * offset + sideX;
+    const targetZ = owner.z + owner.facingZ * offset + sideZ;
+
+    this.ball.x += (targetX - this.ball.x) * 0.45;
+    this.ball.z += (targetZ - this.ball.z) * 0.45;
+    this.ball.y = window.PITCH_CONST.BALL_R + (isMoving ? touchWave * 0.05 : 0);
+
+    if (isMoving) {
+      this.ball.spinX = spd * 0.4;
+    }
   },
 
   executePendingAction(p) {
@@ -1104,6 +1304,10 @@ const GameApp = {
     if (this.state === 'playing') {
       this.matchTime += dt;
 
+      if (this.feintState.dashFlickTimer > 0) {
+        this.feintState.dashFlickTimer = Math.max(0, this.feintState.dashFlickTimer - dt);
+      }
+
       if (!this.isGoldenGoal && this.matchTime >= window.MATCH_CONFIG.matchDurationSec) {
         if (this.scoreHome === this.scoreAway) {
           this.isGoldenGoal = true;
@@ -1141,77 +1345,90 @@ const GameApp = {
       }
 
       if (this.activePlayer) {
+        const p = this.activePlayer;
+        if (p.feintTimer > 0) p.feintTimer = Math.max(0, p.feintTimer - dt);
+
         const inp = this.getInputDir();
         const attackingNow = this.isHomeAttacking();
-        const isDash = (this.touchDash || this.keys['ShiftLeft'] || this.keys['ShiftRight']) && inp.moving && this.activePlayer.stamina > 0.05;
-        const staScale = (this.activePlayer.phys && this.activePlayer.phys.staminaScale) ? this.activePlayer.phys.staminaScale : 1.0;
+        const isDash = (this.touchDash || this.keys['ShiftLeft'] || this.keys['ShiftRight']) && inp.moving && p.stamina > 0.05;
+        const staScale = (p.phys && p.phys.staminaScale) ? p.phys.staminaScale : 1.0;
 
-        const isShiclessDef = !attackingNow && this.hasSkill(this.activePlayer, 'shicless_dash');
+        const isShiclessDef = !attackingNow && this.hasSkill(p, 'shicless_dash');
         const staDrainMult = isShiclessDef ? 0.35 : 1.0;
-        if (isDash) this.activePlayer.stamina = Math.max(0, this.activePlayer.stamina - (dt * 0.22 * staDrainMult) / staScale);
-        else this.activePlayer.stamina = Math.min(1, this.activePlayer.stamina + dt * 0.14);
+        if (isDash) p.stamina = Math.max(0, p.stamina - (dt * 0.22 * staDrainMult) / staScale);
+        else p.stamina = Math.min(1, p.stamina + dt * 0.14);
 
-        const hasBall = this.ball.owner === this.activePlayer;
-        this.activePlayer.isMatchUp = !attackingNow && !hasBall && this.touchMatchUp;
+        const hasBall = this.ball.owner === p;
+        p.isMatchUp = !attackingNow && !hasBall && this.touchMatchUp;
 
         const isMomentum = hasBall
-          && this.hasSkill(this.activePlayer, 'momentum_dribble')
-          && window.AITactics.isInOpponentPenaltyBox(this.activePlayer);
+          && this.hasSkill(p, 'momentum_dribble')
+          && window.AITactics.isInOpponentPenaltyBox(p);
 
         const baseMoveSpd = hasBall
-          ? ((this.activePlayer.phys && this.activePlayer.phys.dribbleSpeed) ? this.activePlayer.phys.dribbleSpeed : 7.5)
-          : ((this.activePlayer.phys && this.activePlayer.phys.maxSpeed) ? this.activePlayer.phys.maxSpeed : 7.68);
+          ? ((p.phys && p.phys.dribbleSpeed) ? p.phys.dribbleSpeed : 7.5)
+          : ((p.phys && p.phys.maxSpeed) ? p.phys.maxSpeed : 7.68);
         const moveSpd = isMomentum ? baseMoveSpd * 1.22 : baseMoveSpd;
 
         let targetVx = inp.x * moveSpd * (isDash ? 1.22 : 0.96);
         let targetVz = inp.z * moveSpd * (isDash ? 1.22 : 0.96);
 
-        if (this.chargeState.active && hasBall) {
+        // ★守備ダッシュ時の慣性（急反転しづらくして、フェイントや切り返しで抜ける）
+        if (!attackingNow && isDash && inp.moving) {
+          targetVx = p.vx * 0.62 + targetVx * 0.38;
+          targetVz = p.vz * 0.62 + targetVz * 0.38;
+        }
+
+        if (p.feintTimer > 0) {
+          // フェイント発動中は加速方向を維持してキレを出す
+          targetVx = p.vx;
+          targetVz = p.vz;
+        } else if (this.chargeState.active && hasBall) {
           const decel = this.chargeState.type === 'shoot' || this.chargeState.type === 'curve'
             ? Math.pow(0.06, dt)
             : Math.pow(0.16, dt);
-          targetVx = this.activePlayer.vx * decel;
-          targetVz = this.activePlayer.vz * decel;
-        } else if (this.activePlayer.isMatchUp) {
-          const bx = this.ball.x - this.activePlayer.x;
-          const bz = this.ball.z - this.activePlayer.z;
+          targetVx = p.vx * decel;
+          targetVz = p.vz * decel;
+        } else if (p.isMatchUp) {
+          const bx = this.ball.x - p.x;
+          const bz = this.ball.z - p.z;
           const bDist = Math.hypot(bx, bz);
           if (bDist > 0.1) {
-            this.activePlayer.facingX = bx / bDist;
-            this.activePlayer.facingZ = bz / bDist;
+            p.facingX = bx / bDist;
+            p.facingZ = bz / bDist;
           }
-          const coverX = this.ball.x - 1.5 - this.activePlayer.x;
-          const coverZ = this.ball.z - this.activePlayer.z;
+          const coverX = this.ball.x - 1.5 - p.x;
+          const coverZ = this.ball.z - p.z;
           const cDist = Math.max(0.1, Math.hypot(coverX, coverZ));
           const assistVx = (coverX / cDist) * moveSpd * 0.45;
           const assistVz = (coverZ / cDist) * moveSpd * 0.45;
           targetVx = (inp.x * moveSpd * 0.88 + assistVx) * 0.62;
           targetVz = (inp.z * moveSpd * 0.88 + assistVz) * 0.62;
 
-          const defScale = (this.activePlayer.phys && this.activePlayer.phys.defenseScale) ? this.activePlayer.phys.defenseScale : 1.0;
+          const defScale = (p.phys && p.phys.defenseScale) ? p.phys.defenseScale : 1.0;
           const ownerShield = (this.ball.owner && window.AITactics.getEffectiveDribbleShield)
             ? window.AITactics.getEffectiveDribbleShield(this.ball.owner, this.homePlayers)
             : ((this.ball.owner && this.ball.owner.phys && this.ball.owner.phys.dribbleShield) ? this.ball.owner.phys.dribbleShield : 1.0);
           const stealRange = (1.32 + Math.max(0, defScale - 1.0) * 0.75) / Math.max(0.78, ownerShield);
           const oDist = this.ball.owner
-            ? Math.hypot(this.ball.owner.x - this.activePlayer.x, this.ball.owner.z - this.activePlayer.z)
+            ? Math.hypot(this.ball.owner.x - p.x, this.ball.owner.z - p.z)
             : 999;
           const bodyStealRange = 1.18 / Math.max(0.82, ownerShield);
 
           if (this.ball.owner && this.ball.owner.team === 'away' && (bDist < stealRange || oDist < bodyStealRange)) {
             const prevOwner = this.ball.owner;
             if (window.AITactics && window.AITactics.applyStealKnockback) {
-              window.AITactics.applyStealKnockback(this.activePlayer, prevOwner);
+              window.AITactics.applyStealKnockback(p, prevOwner);
             } else {
               prevOwner.stealCooldown = 1.1;
             }
-            this.ball.owner = this.activePlayer;
-            this.ball.lastKicker = this.activePlayer;
+            this.ball.owner = p;
+            this.ball.lastKicker = p;
             this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
           }
         }
 
-        window.AITactics.steerPlayer(this.activePlayer, targetVx, targetVz, dt, this.ball, this.awayPlayers);
+        window.AITactics.steerPlayer(p, targetVx, targetVz, dt, this.ball, this.awayPlayers);
       }
 
       window.AITactics.updateHomeAI(this.homePlayers, this.awayPlayers, this.activePlayer, this.ball, dt);
@@ -1259,7 +1476,3 @@ const GameApp = {
     requestAnimationFrame((t) => this.loop(t));
   }
 };
-
-window.addEventListener('DOMContentLoaded', () => {
-  GameApp.init();
-});
