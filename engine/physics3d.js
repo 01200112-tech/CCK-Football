@@ -1,12 +1,16 @@
 // =========================================================
-// engine/physics3d.js（コート1.2倍拡大・カーブ修正・ゴール拡大・後ろ寄せ密着対応）
+// engine/physics3d.js（超大型アプデ完全版）
+// ・エフェクトなし・物理軌道と威力で特殊スキルを体感
+// ・ブリッツカーブ / エッジクロス（急落下＆強カーブ強化）
+// ・ロースクリーマー（地を這う超高速＆低摩擦グラウンダー対応）
+// ・パワータックル吹っ飛び時の衝突引っかかり軽減
 // =========================================================
 
 window.PITCH_CONST = {
-  W: 126.0,          // ★105.0 × 1.2 = 126.0
-  H: 81.6,           // ★68.0 × 1.2 = 81.6
-  HALF_W: 63.0,      // ★126.0 / 2
-  HALF_H: 40.8,      // ★81.6 / 2
+  W: 126.0,          // 105.0 × 1.2 = 126.0
+  H: 81.6,           // 68.0 × 1.2 = 81.6
+  HALF_W: 63.0,      // 126.0 / 2
+  HALF_H: 40.8,      // 81.6 / 2
   GOAL_W: 10.5,      // 拡大ゴール幅
   GOAL_H: 3.2,       // 拡大ゴール高さ
   GOAL_DEPTH: 2.2,
@@ -15,12 +19,12 @@ window.PITCH_CONST = {
 
 window.PHYSICS_CONST = {
   GRAVITY: 9.81 * 1.35,
-  AIR_DRAG: 0.012,
-  MAGNUS_COEFF: 0.28, // 暴走修正済みの適正値
+  AIR_DRAG: 0.011,
+  MAGNUS_COEFF: 0.34, // カーブ・縦落ちのキレを向上
   GRASS_BOUNCE: 0.58,
   GRASS_FRICTION: 0.84,
-  ROLL_DRAG: 0.68,
-  SPIN_DECAY_AIR: 0.45,
+  ROLL_DRAG: 0.66,
+  SPIN_DECAY_AIR: 0.42,
   SPIN_DECAY_GRASS: 2.0,
   POST_BOUNCE: 0.78
 };
@@ -34,7 +38,8 @@ window.PhysicsEngine = {
       owner: null,
       lastKicker: null,
       kickIgnoreTimer: 0,
-      inGoalNet: false
+      inGoalNet: false,
+      lowScreamer: false
     };
   },
 
@@ -48,6 +53,7 @@ window.PhysicsEngine = {
     ball.lastKicker = null;
     ball.kickIgnoreTimer = 0;
     ball.inGoalNet = false;
+    ball.lowScreamer = false;
   },
 
   stepBall(ball, dt, callbacks = {}) {
@@ -67,31 +73,33 @@ window.PhysicsEngine = {
       ball.x += ball.vx * dt;
       ball.y = Math.max(P.BALL_R, ball.y + ball.vy * dt);
       ball.z += ball.vz * dt;
+      ball.lowScreamer = false;
       return;
     }
 
-    // 1. 空気抵抗
+    // 1. 空気抵抗（ロースクリーマー中は空気抵抗を軽減して伸びる）
     const speed = Math.hypot(ball.vx, ball.vy, ball.vz);
     if (speed > 0.01) {
-      const drag = C.AIR_DRAG * speed * dt;
+      const dragCoeff = ball.lowScreamer ? C.AIR_DRAG * 0.45 : C.AIR_DRAG;
+      const drag = dragCoeff * speed * dt;
       const factor = Math.max(0.2, 1 - Math.min(0.35, drag));
       ball.vx *= factor;
       ball.vy *= factor;
       ball.vz *= factor;
     }
 
-    // 2. マグヌス効果（綺麗に曲がって枠内に収まるように上限付き）
+    // 2. マグヌス効果（高速でもしっかり曲がり、縦に鋭く落ちる）
     const inAir = ball.y > P.BALL_R + 0.03;
     if (inAir && speed > 1.0) {
-      const effSpeed = Math.min(36, speed);
+      const effSpeed = Math.min(46, speed);
       const nx = ball.vx / speed;
       const nz = ball.vz / speed;
       const magnusForce = ball.spinY * effSpeed * C.MAGNUS_COEFF * dt;
       ball.vx += -nz * magnusForce;
       ball.vz += nx * magnusForce;
 
-      const horizSpeed = Math.min(36, Math.hypot(ball.vx, ball.vz));
-      ball.vy -= ball.spinX * horizSpeed * (C.MAGNUS_COEFF * 0.4) * dt;
+      const horizSpeed = Math.min(46, Math.hypot(ball.vx, ball.vz));
+      ball.vy -= ball.spinX * horizSpeed * (C.MAGNUS_COEFF * 0.58) * dt;
     }
 
     // 3. 重力
@@ -107,13 +115,15 @@ window.PhysicsEngine = {
     if (ball.y <= P.BALL_R) {
       ball.y = P.BALL_R;
       if (ball.vy < -1.1) {
-        ball.vy = -ball.vy * C.GRASS_BOUNCE;
-        ball.vx *= C.GRASS_FRICTION;
-        ball.vz *= C.GRASS_FRICTION;
+        ball.vy = -ball.vy * (ball.lowScreamer ? 0.35 : C.GRASS_BOUNCE);
+        const fric = ball.lowScreamer ? 0.96 : C.GRASS_FRICTION;
+        ball.vx *= fric;
+        ball.vz *= fric;
         if (callbacks.onBounce) callbacks.onBounce(Math.abs(ball.vy));
       } else {
         ball.vy = 0;
-        const rollFactor = Math.max(0, 1 - C.ROLL_DRAG * dt);
+        const rollDrag = ball.lowScreamer ? C.ROLL_DRAG * 0.25 : C.ROLL_DRAG;
+        const rollFactor = Math.max(0, 1 - rollDrag * dt);
         ball.vx *= rollFactor;
         ball.vz *= rollFactor;
       }
@@ -121,6 +131,7 @@ window.PhysicsEngine = {
       ball.spinX *= spinDecay;
       ball.spinY *= spinDecay;
       ball.spinZ *= spinDecay;
+      if (speed < 14) ball.lowScreamer = false;
     } else {
       const airSpinDecay = Math.pow(1 / (1 + C.SPIN_DECAY_AIR), dt);
       ball.spinX *= airSpinDecay;
@@ -142,6 +153,7 @@ window.PhysicsEngine = {
         ball.x = goalX - Math.sign(goalX) * (P.BALL_R + 0.05);
         ball.vx = -ball.vx * C.POST_BOUNCE;
         ball.vz += (Math.random() - 0.5) * 4;
+        ball.lowScreamer = false;
         if (callbacks.onPostHit) callbacks.onPostHit();
         return false;
       }
@@ -150,12 +162,14 @@ window.PhysicsEngine = {
         ball.x = goalX - Math.sign(goalX) * (P.BALL_R + 0.05);
         ball.vx = -ball.vx * C.POST_BOUNCE;
         ball.vy = Math.abs(ball.vy) * 0.65 + 2.0;
+        ball.lowScreamer = false;
         if (callbacks.onPostHit) callbacks.onPostHit();
         return false;
       }
 
       if (absZ < halfGW - P.BALL_R * 0.3 && ball.y < P.GOAL_H - P.BALL_R * 0.2) {
         ball.inGoalNet = true;
+        ball.lowScreamer = false;
         if (callbacks.onGoal) callbacks.onGoal(teamScored);
         return true;
       }
@@ -169,10 +183,12 @@ window.PhysicsEngine = {
     if (Math.abs(ball.x) > P.HALF_W + 0.5) {
       ball.x = Math.sign(ball.x) * (P.HALF_W + 0.4);
       ball.vx = -ball.vx * 0.38;
+      ball.lowScreamer = false;
     }
     if (Math.abs(ball.z) > P.HALF_H + 0.5) {
       ball.z = Math.sign(ball.z) * (P.HALF_H + 0.4);
       ball.vz = -ball.vz * 0.38;
+      ball.lowScreamer = false;
     }
   },
 
@@ -181,7 +197,8 @@ window.PhysicsEngine = {
       speed = 32,
       loftY = 0,
       curve = 0,
-      topSpin = 0
+      topSpin = 0,
+      lowScreamer = false
     } = options;
 
     const dx = targetX - ball.x;
@@ -192,19 +209,20 @@ window.PhysicsEngine = {
     ball.inGoalNet = false;
     ball.lastKicker = kicker;
     ball.kickIgnoreTimer = 0.22;
+    ball.lowScreamer = !!lowScreamer;
 
     ball.vx = (dx / dist) * speed;
     ball.vz = (dz / dist) * speed;
     ball.vy = loftY;
 
     const curlMult = (kicker && kicker.phys) ? kicker.phys.curlPower : 1.0;
-    ball.spinY = curve * curlMult * 1.4;
-    ball.spinX = topSpin * 1.5;
+    ball.spinY = curve * curlMult * 1.65;
+    ball.spinX = topSpin * 1.75;
     ball.spinZ = 0;
   },
 
   resolvePlayerCollisions(players) {
-    // ★後ろからの奪取時に体を密着させられるよう 0.92 -> 0.78 に調整
+    // 後ろからの奪取時に体を密着させられるよう 0.78
     const minDist = 0.78;
     const n = players.length;
 
@@ -224,8 +242,12 @@ window.PhysicsEngine = {
           const strA = a.phys ? a.phys.bodyStrength : 1.0;
           const strB = b.phys ? b.phys.bodyStrength : 1.0;
           const total = strA + strB;
-          const pushA = strB / total;
-          const pushB = strA / total;
+          let pushA = strB / total;
+          let pushB = strA / total;
+
+          // パワータックル等で吹き飛んでいる最中は衝突の押し返しを軽くする
+          if (a.fallTimer > 0 && !(b.fallTimer > 0)) { pushA = 0.85; pushB = 0.15; }
+          else if (b.fallTimer > 0 && !(a.fallTimer > 0)) { pushA = 0.15; pushB = 0.85; }
 
           a.x -= nx * overlap * pushA;
           a.z -= nz * overlap * pushA;
