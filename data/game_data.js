@@ -1,6 +1,7 @@
 // =========================================================
-// data/game_data.js（超大型アプデ完全版）
+// data/game_data.js（スペシャルレジェンドパック対応・完全版）
 // ・新30BOX / 150BOX / 250BOX ラインナップ入れ替え
+// ・900コイン1回限定「スペシャルレジェンドパック（9人から1人選択）」追加
 // ・特殊スキル8種対応＆課金選手ステータス底上げ
 // ・ポジション適性エリア微増＆ロードマップAIブースト緩和
 // =========================================================
@@ -54,7 +55,67 @@ window.normalizeRole = function (role) {
   return r;
 };
 
+// ★スペシャルレジェンドパック（900コイン・1回限定・9人から1人選択）
+window.SPECIAL_LEGEND_PACK = {
+  price: 900,
+  title: 'スペシャルレジェンドパック',
+  candidateIds: [
+    'sl_cf_blitz', 'sl_cf_low', 'sl_cf_head',
+    'sl_rw_edge', 'sl_omf_mom', 'sl_dmf_mag',
+    'sl_dmf_shic', 'sl_cb_pow', 'sl_rb_pow'
+  ]
+};
+
 window.MASTER_PLAYERS = [
+  // =========================================================
+  // ★ スペシャルレジェンドパック収録（9人：ガチスカ級＆特殊スキル1つ持ち）
+  // =========================================================
+  {
+    id: 'sl_cf_blitz', name: 'A. DEL PIERO', role: 'cf', positionDuet: ['cf', 'omf', 'lw'], rarity: 'EPIC', height: 174, weight: 73,
+    skills: ['blitz_curve'],
+    stats: { speed: 92, shoot: 95, pass: 88, passAcc: 89, dribble: 94, heading: 76, defense: 48, stamina: 88 }
+  },
+  {
+    id: 'sl_cf_low', name: 'G. BATISTUTA (SL)', role: 'cf', positionDuet: ['cf', 'rw'], rarity: 'EPIC', height: 185, weight: 80,
+    skills: ['low_screamer'],
+    stats: { speed: 90, shoot: 96, pass: 80, passAcc: 79, dribble: 86, heading: 91, defense: 48, stamina: 87 }
+  },
+  {
+    id: 'sl_cf_head', name: 'M. KLOSE', role: 'cf', positionDuet: ['cf', 'omf'], rarity: 'EPIC', height: 184, weight: 79,
+    skills: ['bullet_head'],
+    stats: { speed: 89, shoot: 92, pass: 79, passAcc: 78, dribble: 83, heading: 96, defense: 54, stamina: 90 }
+  },
+  {
+    id: 'sl_rw_edge', name: 'D. BECKHAM (SL)', role: 'rw', positionDuet: ['rw', 'cm', 'rmf'], rarity: 'EPIC', height: 183, weight: 76,
+    skills: ['edge_cross'],
+    stats: { speed: 87, shoot: 92, pass: 96, passAcc: 96, dribble: 89, heading: 74, defense: 68, stamina: 94 }
+  },
+  {
+    id: 'sl_omf_mom', name: 'R. BAGGIO', role: 'omf', positionDuet: ['omf', 'cf', 'lw'], rarity: 'EPIC', height: 174, weight: 73,
+    skills: ['momentum_dribble'],
+    stats: { speed: 91, shoot: 91, pass: 92, passAcc: 91, dribble: 96, heading: 70, defense: 46, stamina: 86 }
+  },
+  {
+    id: 'sl_dmf_mag', name: 'A. PIRLO (SL)', role: 'dmf', positionDuet: ['dmf', 'cm', 'omf'], rarity: 'EPIC', height: 177, weight: 68,
+    skills: ['magnet_feet'],
+    stats: { speed: 82, shoot: 86, pass: 96, passAcc: 96, dribble: 92, heading: 66, defense: 78, stamina: 89 }
+  },
+  {
+    id: 'sl_dmf_shic', name: 'G. GATTUSO', role: 'dmf', positionDuet: ['dmf', 'cm'], rarity: 'EPIC', height: 177, weight: 77,
+    skills: ['shicless_dash'],
+    stats: { speed: 88, shoot: 74, pass: 82, passAcc: 81, dribble: 80, heading: 80, defense: 94, stamina: 97 }
+  },
+  {
+    id: 'sl_cb_pow', name: 'P. MALDINI (SL)', role: 'cb', positionDuet: ['cb', 'lb', 'rb'], rarity: 'EPIC', height: 186, weight: 85,
+    skills: ['power_tackle'],
+    stats: { speed: 89, shoot: 62, pass: 82, passAcc: 81, dribble: 78, heading: 91, defense: 96, stamina: 92 }
+  },
+  {
+    id: 'sl_rb_pow', name: 'L. THURAM', role: 'rb', positionDuet: ['rb', 'cb'], rarity: 'EPIC', height: 185, weight: 78,
+    skills: ['power_tackle'],
+    stats: { speed: 92, shoot: 64, pass: 80, passAcc: 79, dribble: 82, heading: 86, defense: 94, stamina: 93 }
+  },
+
   // =========================================================
   // ⚡ 年末年始スペシャル 200BOX 当たり枠（既存維持・新スキル互換）
   // =========================================================
@@ -86,8 +147,6 @@ window.MASTER_PLAYERS = [
 
   // =========================================================
   // 250BOX 当たり枠（7人：超大型アプデ記念レジェンド）
-  // ・本あたり：ベッカム（ブリッツカーブ & モメンタムドリブル）
-  // ・他6人（スキル各1個）
   // =========================================================
   {
     id: 'bt_beckham', name: 'D. BECKHAM', role: 'rw', positionDuet: ['rw', 'cm', 'rmf', 'omf'], rarity: 'BIGTIME', height: 183, weight: 75,
@@ -127,9 +186,6 @@ window.MASTER_PLAYERS = [
 
   // =========================================================
   // 150BOX 当たり枠（3人：左利き＆キック・フィジカル職人）
-  // ・本あたり：アドリアーノ（マグネットフィート & ロースクリーマー）
-  // ・2個持ち枠：シニシャ・ミハイロヴィッチ（パワータックル & バレットヘッド）
-  // ・他1人：アルヴァロ・レコバ（ブリッツカーブ）
   // =========================================================
   {
     id: 'bt_adriano', name: 'ADRIANO', role: 'cf', positionDuet: ['cf', 'rw', 'lw'], rarity: 'BIGTIME', height: 189, weight: 87,
@@ -214,6 +270,7 @@ window.GameData = {
       lastEventCoinAt: 0,
       missionPoints: 0,
       missionClaimed: false,
+      specialLegendPackClaimed: false, // ★900コイン1回限定パック購入済みフラグ
       box200: { seasonId: window.CURRENT_BOX_SEASONS.box200, remaining: 200, hitsRemaining: 5, first10Free: true },
       box250: { seasonId: window.CURRENT_BOX_SEASONS.box250, remaining: 250, hitsRemaining: 7, first10Discount: true, resetAt: Date.now() + 7 * 86400000 },
       box150: { seasonId: window.CURRENT_BOX_SEASONS.box150, remaining: 150, hitsRemaining: 3, resetAt: Date.now() + 5 * 86400000 },
@@ -244,6 +301,7 @@ window.GameData = {
     }
     if (typeof this.save.missionPoints !== 'number') this.save.missionPoints = 0;
     if (typeof this.save.missionClaimed !== 'boolean') this.save.missionClaimed = false;
+    if (typeof this.save.specialLegendPackClaimed !== 'boolean') this.save.specialLegendPackClaimed = false;
     if (typeof this.save.lastEventCoinAt !== 'number') this.save.lastEventCoinAt = 0;
     if (typeof this.save.gachaTickets !== 'number') this.save.gachaTickets = 0;
     if (typeof this.save.ticket10s !== 'number') this.save.ticket10s = 0;
@@ -255,6 +313,35 @@ window.GameData = {
 
   persist() {
     try { localStorage.setItem(window.GAME_STORAGE_KEY, JSON.stringify(this.save)); } catch (e) {}
+  },
+
+  // ★スペシャルレジェンドパック：候補選手リスト取得
+  getSpecialLegendCandidates() {
+    const ids = (window.SPECIAL_LEGEND_PACK && window.SPECIAL_LEGEND_PACK.candidateIds) || [];
+    return ids.map(id => this.getPlayerById(id));
+  },
+
+  // ★スペシャルレジェンドパック：900コインで購入＆指名獲得
+  claimSpecialLegendPlayer(playerId) {
+    if (this.save.specialLegendPackClaimed) {
+      return { error: 'すでに購入済みです（1回限定）' };
+    }
+    const price = (window.SPECIAL_LEGEND_PACK && window.SPECIAL_LEGEND_PACK.price) || 900;
+    if ((this.save.coins || 0) < price) {
+      return { error: `コインが足りません（必要: ${price}）` };
+    }
+    const ids = (window.SPECIAL_LEGEND_PACK && window.SPECIAL_LEGEND_PACK.candidateIds) || [];
+    if (!ids.includes(playerId)) {
+      return { error: '対象の選手が見つかりません' };
+    }
+
+    this.save.coins -= price;
+    this.save.specialLegendPackClaimed = true;
+    if (!this.save.ownedIds.includes(playerId)) {
+      this.save.ownedIds.push(playerId);
+    }
+    this.persist();
+    return { player: this.getPlayerById(playerId), cost: price };
   },
 
   checkBoxResets() {
@@ -304,7 +391,6 @@ window.GameData = {
     return window.ROADMAP_REWARDS[idx];
   },
 
-  // ★ステータス暴力から脱却：最大でも1.12倍までに抑え、賢さで勝負する
   getRoadmapAiBoost(stage) {
     const st = Math.max(1, Math.min(8, Number(stage) || 1));
     if (st <= 4) return 1.0;
