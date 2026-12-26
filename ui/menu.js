@@ -1,12 +1,10 @@
 // =========================================================
-// ui/menu.js（新3モード＆1on1パック報酬＆スペシャルレジェンドパック対応・完全版）
-// ・1on1 キング勝利報酬：パック（コイン1〜10000 / 運が良いとEPIC・特殊スキル持ち）
-// ・しあい選択画面に「3vs3 ストリート」「ボスラッシュ」「1on1 キング」を追加
-// ・ホーム画面に「900コイン・1回限定 スペシャルレジェンドパック」追加
-// ・9人の中から好きな1人を選んで獲得できる専用画面（renderSpecialLegendPack）
-// ・新30BOX / 150BOX / 250BOX 表示更新
-// ・スカッド画面ダブルタップで「特殊スキル・能力値・身長」詳細表示
-// ・年末年始SP 200BOX・チケット制・8勝ロードマップ維持
+// ui/menu.js（1on1廃止＆ミッション3試合ごとコインチケット＆3択無料EPIC・完全版）
+// ・1on1 キングを廃止（しあい選択は「3vs3 ストリート」「ボスラッシュ」の2列）
+// ・ミッション：3試合ごとにコインチケット抽選
+//   (40%:50 / 30%:100 / 10%:500 / 5%ずつ:1000, 2000, 3000, 5000)
+// ・ミッション30マス達成：3体から選べる無料EPIC（レオン / アグエロ / ファン・ダイク）
+// ・スペシャルレジェンドパック（900コイン・1回限定）＆各種BOX＆スカッド詳細維持
 // =========================================================
 
 window.GameMenu = {
@@ -18,6 +16,58 @@ window.GameMenu = {
   duetMode: false,
   lastTapTime: 0,
   lastTapIdx: -1,
+
+  // 30試合達成時の無料EPIC候補（3体）
+  missionEpicCandidates: [
+    {
+      id: 'mission_epic_leao',
+      name: 'ラファエル・レオン',
+      role: 'lwg',
+      rarity: 'EPIC',
+      height: 188,
+      weight: 81,
+      skills: ['blitz_curve'],
+      skillLabel: 'ブリッツカーブ',
+      desc: 'サイドから切り込んで狙うブリッツカーブが武器。能力値は課金選手より控えめ。',
+      stats: { speed: 91, shoot: 83, pass: 79, passAcc: 78, dribble: 89, heading: 76, defense: 52, stamina: 84 }
+    },
+    {
+      id: 'mission_epic_aguero',
+      name: 'セルヒオ・アグエロ',
+      role: 'cf',
+      rarity: 'EPIC',
+      height: 173,
+      weight: 70,
+      skills: ['magnet_feet', 'low_screamer'],
+      skillLabel: 'マグネットフィート＆ロースクリーマー',
+      desc: '2つの特殊スキルを持つ決定力の鬼。能力値はレオンより少しだけ控えめ。',
+      stats: { speed: 85, shoot: 86, pass: 77, passAcc: 78, dribble: 85, heading: 72, defense: 45, stamina: 80 }
+    },
+    {
+      id: 'mission_epic_vandijk',
+      name: 'フィルジル・ファン・ダイク',
+      role: 'cb',
+      rarity: 'EPIC',
+      height: 193,
+      weight: 92,
+      skills: ['power_tackle'],
+      skillLabel: 'パワータックル',
+      desc: '193cmの長身とパワータックルでゴール前を守る守備の要（おすすめ枠）。',
+      stats: { speed: 80, shoot: 62, pass: 78, passAcc: 80, dribble: 74, heading: 89, defense: 89, stamina: 84 }
+    }
+  ],
+
+  // コインチケット抽選（合計100%）
+  rollMissionCoinTicket() {
+    const r = Math.random();
+    if (r < 0.40) return 50;    // 40%
+    if (r < 0.70) return 100;   // 30%
+    if (r < 0.80) return 500;   // 10%
+    if (r < 0.85) return 1000;  //  5%
+    if (r < 0.90) return 2000;  //  5%
+    if (r < 0.95) return 3000;  //  5%
+    return 5000;                //  5%
+  },
 
   pitchSlots433: [
     { role: 'gk',  top: 88, left: 50 },
@@ -107,7 +157,6 @@ window.GameMenu = {
     if (this.root) this.root.style.display = 'none';
   },
 
-  // ★選手詳細モーダル（特殊スキル・能力値・身長）
   showPlayerDetail(player, assignedRole = null) {
     if (!player) return;
     const old = document.getElementById('player-detail-modal');
@@ -232,7 +281,6 @@ window.GameMenu = {
     `;
   },
 
-  // 1. ホーム画面
   renderHome() {
     const s = window.GameData.save;
     const freeReady = window.GameData.canFreeSingle();
@@ -304,7 +352,6 @@ window.GameMenu = {
     document.getElementById('home-btn-mission').addEventListener('click', () => this.renderMission());
   },
 
-  // ★スペシャルレジェンドパック（900コイン・1回限定・9人から1人確定指名）
   renderSpecialLegendPack() {
     const s = window.GameData.save;
     const claimed = !!s.specialLegendPackClaimed;
@@ -396,6 +443,7 @@ window.GameMenu = {
     });
   },
 
+  // ★ミッション（3試合ごとコインチケット＆30マス目3択無料EPIC）
   renderMission() {
     const s = window.GameData.save;
     const pts = Math.min(30, s.missionPoints || 0);
@@ -409,6 +457,7 @@ window.GameMenu = {
           ${list.map((n, i) => {
             const done = n <= pts;
             const isGoal = n === 30;
+            const isCoinTicket = !isGoal && (n % 3 === 0);
             const connector = i < list.length - 1
               ? `<div style="flex:1; height:6px; background:${(isReverse ? list[i + 1] <= pts : done && n < pts) ? '#ef4444' : '#475569'}; margin:0 2px; border-radius:3px;"></div>`
               : '';
@@ -417,12 +466,12 @@ window.GameMenu = {
                 width:${isGoal ? '52px' : '40px'}; height:${isGoal ? '52px' : '40px'};
                 border-radius:50%; flex-shrink:0;
                 display:flex; flex-direction:column; align-items:center; justify-content:center;
-                font-size:${isGoal ? '10px' : '12px'}; font-weight:900;
-                border:3px solid ${isGoal ? '#facc15' : (done ? '#fca5a5' : '#64748b')};
-                background:${done ? 'repeating-linear-gradient(135deg,#ef4444 0px,#ef4444 6px,#b91c1c 6px,#b91c1c 12px)' : 'rgba(30,41,59,0.92)'};
+                font-size:${isGoal ? '10px' : (isCoinTicket ? '10px' : '12px')}; font-weight:900;
+                border:3px solid ${isGoal ? '#facc15' : (isCoinTicket ? '#38bdf8' : (done ? '#fca5a5' : '#64748b'))};
+                background:${done ? 'repeating-linear-gradient(135deg,#ef4444 0px,#ef4444 6px,#b91c1c 6px,#b91c1c 12px)' : (isCoinTicket ? 'rgba(14,116,144,0.65)' : 'rgba(30,41,59,0.92)')};
                 color:${isGoal ? '#fde047' : '#fff'};
-                box-shadow:${done ? '0 0 12px rgba(239,68,68,0.75)' : (isGoal ? '0 0 16px rgba(250,204,21,0.5)' : 'none')};
-              ">${isGoal ? 'むりょう<br>EPIC' : n}</div>
+                box-shadow:${done ? '0 0 12px rgba(239,68,68,0.75)' : (isGoal ? '0 0 16px rgba(250,204,21,0.5)' : (isCoinTicket ? '0 0 8px rgba(56,189,248,0.4)' : 'none'))};
+              ">${isGoal ? 'むりょう<br>EPIC' : (isCoinTicket ? `🪙${n}` : n)}</div>
               ${connector}
             `;
           }).join('')}
@@ -436,58 +485,92 @@ window.GameMenu = {
 
     this.root.innerHTML = `
       ${this.topBarHtml('ミッション（30マスボード）', true)}
-      <div style="flex:1; display:flex; flex-direction:column; padding:16px; gap:14px; overflow-y:auto;">
-        <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-radius:14px; background:rgba(15,23,42,0.88); border:1px solid #ef4444;">
+      <div style="flex:1; display:flex; flex-direction:column; padding:14px; gap:12px; overflow-y:auto;">
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; border-radius:14px; background:rgba(15,23,42,0.88); border:1px solid #ef4444;">
           <div>
-            <div style="font-size:15px; font-weight:900; color:#fff;">ポイントでマスを進めるとどんどんマスが赤くなっていく！</div>
-            <div style="font-size:12px; color:#cbd5e1; margin-top:2px;">1試合するごとに <b>1ポイント</b> 獲得（30マス目で無料EPIC！）</div>
+            <div style="font-size:14px; font-weight:900; color:#fff;">3試合ごとに🪙コインチケット（最大5000コイン）！</div>
+            <div style="font-size:11px; color:#cbd5e1; margin-top:2px;">30マス達成で <b>レオン / アグエロ / ファン・ダイク</b> から好きな無料EPIC 1体を獲得！</div>
           </div>
-          <div style="font-size:24px; font-weight:900; color:#f87171;">${pts} / 30</div>
+          <div style="font-size:22px; font-weight:900; color:#f87171;">${pts} / 30</div>
         </div>
 
         <div style="
-          flex:1; min-height:280px; border-radius:16px; padding:22px 18px;
+          border-radius:16px; padding:18px 16px;
           background:rgba(15,23,42,0.92); border:2px solid rgba(248,113,113,0.45);
-          display:flex; flex-direction:column; justify-content:space-between; gap:8px;
+          display:flex; flex-direction:column; justify-content:space-between; gap:6px;
         ">
           ${makeRow(rowTop, false)}
-          <div style="height:26px; display:flex; align-items:center; padding-left:16px;">
+          <div style="height:20px; display:flex; align-items:center; padding-left:16px;">
             <div style="width:6px; height:100%; background:${pts >= 21 ? '#ef4444' : '#475569'}; border-radius:3px;"></div>
           </div>
           ${makeRow(rowMid, true)}
-          <div style="height:26px; display:flex; align-items:center; justify-content:flex-end; padding-right:16px;">
+          <div style="height:20px; display:flex; align-items:center; justify-content:flex-end; padding-right:16px;">
             <div style="width:6px; height:100%; background:${pts >= 11 ? '#ef4444' : '#475569'}; border-radius:3px;"></div>
           </div>
           ${makeRow(rowBot, false)}
         </div>
 
-        <div style="display:flex; flex-direction:column; align-items:center; gap:8px;">
-          <button id="btn-claim-mission-epic" ${canClaim ? '' : 'disabled'} style="
-            width:min(100%, 380px); padding:15px; border-radius:12px; border:none;
-            background:${canClaim ? 'linear-gradient(90deg,#f59e0b,#ef4444)' : '#334155'};
-            color:#fff; font-size:18px; font-weight:900; cursor:${canClaim ? 'pointer' : 'not-allowed'};
-          ">
-            ${claimed ? '無料EPIC 受取済み!' : (canClaim ? '無料 EPIC を受け取る！' : `あと ${30 - pts} 試合で無料EPIC!`)}
-          </button>
-          <div id="mission-reward-area" style="font-size:14px; font-weight:900; color:#fde047;"></div>
+        <div style="font-size:12px; font-weight:900; color:#fde047; margin-top:2px;">★ 30マス達成で選べる無料EPIC（3体）</div>
+        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px;">
+          ${this.missionEpicCandidates.map(c => `
+            <div style="border:2px solid ${canClaim ? '#facc15' : '#475569'}; border-radius:12px; background:rgba(15,23,42,0.92); padding:10px; display:flex; flex-direction:column; justify-content:space-between; gap:6px;">
+              <div>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span style="font-size:10px; font-weight:900; color:#a855f7;">EPIC</span>
+                  <span style="font-size:10px; font-weight:900; color:#38bdf8;">${this.formatRoleLabel(c.role)} / ${c.height}cm</span>
+                </div>
+                <div style="font-size:14px; font-weight:900; color:#fff; margin-top:2px;">${c.name}</div>
+                <div style="font-size:10px; font-weight:900; color:#fde047; margin-top:4px;">★ ${c.skillLabel}</div>
+                <div style="font-size:10px; color:#cbd5e1; margin-top:2px; line-height:1.4;">${c.desc}</div>
+              </div>
+              <button class="btn-pick-mission-epic" data-id="${c.id}" ${canClaim ? '' : 'disabled'} style="
+                padding:8px; border-radius:8px; border:none;
+                background:${canClaim ? 'linear-gradient(90deg,#f59e0b,#ef4444)' : '#334155'};
+                color:#fff; font-size:12px; font-weight:900; cursor:${canClaim ? 'pointer' : 'not-allowed'};
+              ">
+                ${claimed ? '受取済' : (canClaim ? 'この選手を受け取る!' : `あと ${30 - pts} 試合`)}
+              </button>
+            </div>
+          `).join('')}
         </div>
+        <div id="mission-reward-area" style="font-size:14px; font-weight:900; color:#fde047; text-align:center;"></div>
       </div>
     `;
 
     document.getElementById('nav-back-home').addEventListener('click', () => this.renderHome());
 
-    const claimBtn = document.getElementById('btn-claim-mission-epic');
-    if (claimBtn && canClaim) {
-      claimBtn.addEventListener('click', () => {
-        const res = window.GameData.claimMissionEpic();
-        if (res.error) { alert(res.error); return; }
+    this.root.querySelectorAll('.btn-pick-mission-epic').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!canClaim) return;
+        const picked = this.missionEpicCandidates.find(c => c.id === btn.dataset.id);
+        if (!picked) return;
+
+        // PLAYER_DB に未登録なら追加してチーム画面でも使えるようにする
+        if (Array.isArray(window.PLAYER_DB) && !window.PLAYER_DB.some(p => p.id === picked.id)) {
+          window.PLAYER_DB.push({
+            id: picked.id,
+            name: picked.name,
+            role: picked.role,
+            rarity: picked.rarity,
+            height: picked.height,
+            weight: picked.weight,
+            skills: [...picked.skills],
+            stats: { ...picked.stats }
+          });
+        }
+        if (!window.GameData.save.ownedIds.includes(picked.id)) {
+          window.GameData.save.ownedIds.push(picked.id);
+        }
+        window.GameData.save.missionClaimed = true;
+        window.GameData.persist();
+
         this.renderMission();
         const area = document.getElementById('mission-reward-area');
-        if (area && res.player) {
-          area.innerHTML = `${res.player.rarity}「${res.player.name}」(${this.formatRoleLabel(res.player.role)}) を獲得しました！`;
+        if (area) {
+          area.innerHTML = `🎉 無料EPIC「${picked.name}」を獲得しました！チーム画面から編成しよう！`;
         }
       });
-    }
+    });
   },
 
   renderRoadmap() {
@@ -695,7 +778,7 @@ window.GameMenu = {
     document.getElementById('pull-10').addEventListener('click', () => doPull(10, false, false));
   },
 
-  // ★しあい選択（新3モード：3vs3ストリート / ボスラッシュ / 1on1 キング 追加）
+  // ★しあい選択（1on1廃止 → 3vs3ストリート / ボスラッシュ の2列）
   renderMatchSelect() {
     const s = window.GameData.save;
     const cfg = window.MATCH_CONFIG || { homeFormation: '4-3-3' };
@@ -753,9 +836,9 @@ window.GameMenu = {
           </div>
         </div>
 
-        <!-- ★新モード（3列：3vs3ストリート / ボスラッシュ / 1on1） -->
+        <!-- ★新モード（2列：3vs3ストリート / ボスラッシュ） -->
         <div style="font-size:13px; font-weight:900; color:#38bdf8; letter-spacing:0.06em; margin-top:4px;">★ NEW SPECIAL MODES</div>
-        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:12px;">
+        <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:12px;">
           <div style="border:2px solid #22c55e; border-radius:16px; padding:16px; background:linear-gradient(135deg,rgba(20,83,45,0.45),rgba(15,23,42,0.92)); display:flex; flex-direction:column; justify-content:space-between; gap:10px;">
             <div>
               <div style="font-size:11px; font-weight:900; color:#4ade80;">NEW・高速少人数戦</div>
@@ -779,18 +862,6 @@ window.GameMenu = {
             </div>
             <button id="start-boss" style="padding:12px; border:none; border-radius:10px; background:linear-gradient(90deg,#ef4444,#b91c1c); color:#fff; font-size:15px; font-weight:900; cursor:pointer;">ボスに挑む!</button>
           </div>
-
-          <div style="border:2px solid #c084fc; border-radius:16px; padding:16px; background:linear-gradient(135deg,rgba(88,28,135,0.5),rgba(15,23,42,0.92)); display:flex; flex-direction:column; justify-content:space-between; gap:10px;">
-            <div>
-              <div style="font-size:11px; font-weight:900; color:#d8b4fe;">NEW・超短期決戦</div>
-              <div style="font-size:20px; font-weight:900; color:#fff; margin-top:2px;">1on1 キング</div>
-              <div style="font-size:12px; color:#cbd5e1; margin-top:6px; line-height:1.5;">
-                GK＋フィールド1人の<b>純粋1対1勝負</b>！<br>
-                報酬：勝利パック（コイン1〜10000 / 運が良いとEPIC）
-              </div>
-            </div>
-            <button id="start-1on1" style="padding:12px; border:none; border-radius:10px; background:linear-gradient(90deg,#a855f7,#7e22ce); color:#fff; font-size:15px; font-weight:900; cursor:pointer;">1on1 勝負!</button>
-          </div>
         </div>
       </div>
     `;
@@ -813,10 +884,8 @@ window.GameMenu = {
     document.getElementById('start-free').addEventListener('click', () => launch('free'));
     document.getElementById('start-street3').addEventListener('click', () => launch('street3'));
     document.getElementById('start-boss').addEventListener('click', () => launch('boss'));
-    document.getElementById('start-1on1').addEventListener('click', () => launch('1on1'));
   },
 
-  // 3. イーフト風チーム画面（ダブルタップで詳細モーダル表示）
   renderTeam() {
     const s = window.GameData.save;
     if (!Array.isArray(s.slotCoords) || s.slotCoords.length !== 11) {
@@ -1106,58 +1175,43 @@ window.GameMenu = {
 
     const newPts = window.GameData.addMissionPoint ? window.GameData.addMissionPoint(1) : 0;
 
-    let rewardText = `ミッションポイント +1 PT!（${newPts} / 30）`;
+    // ★3試合ごとにコインチケット抽選！
+    let ticketText = '';
+    if (newPts > 0 && newPts <= 27 && newPts % 3 === 0) {
+      const bonusCoin = this.rollMissionCoinTicket();
+      window.GameData.save.coins = (window.GameData.save.coins || 0) + bonusCoin;
+      ticketText = ` ／ 🎫コインチケット開封！🪙 +${bonusCoin} コイン!`;
+    }
+
+    let rewardText = `ミッション +1 PT（${newPts} / 30）${ticketText}`;
     const mode = window.GameData.save.matchMode || 'free';
     if (mode === 'roadmap') {
       const rm = window.GameData.recordRoadmapResult(isWin);
       if (isWin) {
         const rw = window.GameData.getRoadmapReward(rm.streak);
         rewardText = rm.clearedAll
-          ? `👑 全8勝制覇！ロードマップ画面で報酬（${rw.label}）を受け取ろう！`
-          : `🔥 ${rm.streak}連勝達成！現在報酬: ${rw.label} / ミッション +1 PT`;
+          ? `👑 全8勝制覇！ロードマップ画面で報酬（${rw.label}）を受け取ろう！${ticketText}`
+          : `🔥 ${rm.streak}連勝達成！現在報酬: ${rw.label} / ミッション +1 PT${ticketText}`;
       } else {
-        rewardText = `連勝ストップ…0勝にリセットされました / ミッション +1 PT（${newPts}/30）`;
+        rewardText = `連勝ストップ…0勝にリセットされました / ミッション +1 PT（${newPts}/30）${ticketText}`;
       }
     } else if (isWin && mode === 'event') {
       if (window.GameData.claimEventCoin(300)) {
-        rewardText = `報酬: 🪙 +300 コイン! / ミッション +1 PT（${newPts}/30）`;
+        rewardText = `報酬: 🪙 +300 コイン! / ミッション +1 PT（${newPts}/30）${ticketText}`;
       } else {
-        rewardText = `※30分クールタイム中（次回: ${window.GameData.eventCoinRemainText()}） / ミッション +1 PT`;
+        rewardText = `※30分クールタイム中（次回: ${window.GameData.eventCoinRemainText()}） / ミッション +1 PT${ticketText}`;
       }
     } else if (isWin && mode === 'div' && window.GameData.save.division > 1) {
       window.GameData.save.division--;
       window.GameData.save.coins += 20;
-      rewardText = `DIV ${window.GameData.save.division} 昇格! 🪙 +20 / ミッション +1 PT（${newPts}/30）`;
+      rewardText = `DIV ${window.GameData.save.division} 昇格! 🪙 +20 / ミッション +1 PT（${newPts}/30）${ticketText}`;
     } else if (isWin && mode === 'street3') {
       window.GameData.save.coins += 100;
-      rewardText = `🔥 3vs3 勝利！🪙 +100 / ミッション +1 PT（${newPts}/30）`;
+      rewardText = `🔥 3vs3 勝利！🪙 +100 / ミッション +1 PT（${newPts}/30）${ticketText}`;
     } else if (isWin && mode === 'boss') {
       window.GameData.save.coins += 300;
       window.GameData.save.gachaTickets = (window.GameData.save.gachaTickets || 0) + 1;
-      rewardText = `👑 ボス撃破！🪙 +300 ＆ 🎫 チケ1枚 / ミッション +1 PT（${newPts}/30）`;
-    } else if (isWin && mode === '1on1') {
-      const roll = Math.random();
-      if (roll < 0.08 && window.PLAYER_DB) {
-        // 大当たり（8%）：EPIC選手（運が良いと特殊スキル持ち）
-        const pool = window.PLAYER_DB.filter(pl => pl.rarity === 'EPIC');
-        if (pool.length > 0) {
-          const picked = pool[Math.floor(Math.random() * pool.length)];
-          if (!window.GameData.save.ownedIds.includes(picked.id)) {
-            window.GameData.save.ownedIds.push(picked.id);
-          }
-          const hasSk = Array.isArray(picked.skills) && picked.skills.length > 0;
-          rewardText = `🎁 1on1パック大当たり！EPIC「${picked.name}」${hasSk ? '（特殊スキル持ち!）' : ''} 獲得！ / ミッション +1 PT`;
-        } else {
-          const coinPrize = Math.floor(Math.random() * 10000) + 1;
-          window.GameData.save.coins += coinPrize;
-          rewardText = `🎁 1on1パック開封！🪙 +${coinPrize} コイン! / ミッション +1 PT（${newPts}/30）`;
-        }
-      } else {
-        // 通常：コイン 1〜10000
-        const coinPrize = Math.floor(Math.random() * 10000) + 1;
-        window.GameData.save.coins += coinPrize;
-        rewardText = `🎁 1on1パック開封！🪙 +${coinPrize} コイン! / ミッション +1 PT（${newPts}/30）`;
-      }
+      rewardText = `👑 ボス撃破！🪙 +300 ＆ 🎫 チケ1枚 / ミッション +1 PT（${newPts}/30）${ticketText}`;
     }
     window.GameData.persist();
 
@@ -1166,7 +1220,7 @@ window.GameMenu = {
         <div style="font-size:12px; font-weight:800; letter-spacing:0.2em; color:#94a3b8;">FULL TIME</div>
         <h2 style="margin:8px 0 12px; font-size:38px; font-weight:900; color:${color};">${title}</h2>
         <div style="font-size:44px; font-weight:900; letter-spacing:0.12em; margin-bottom:10px;">${scoreHome} - ${scoreAway}</div>
-        <div style="font-size:14px; font-weight:900; color:#fde047; margin-bottom:16px;">${rewardText}</div>
+        <div style="font-size:14px; font-weight:900; color:#fde047; margin-bottom:16px; line-height:1.5;">${rewardText}</div>
         <div style="display:flex; gap:10px;">
           <button id="res-rematch-btn" style="flex:1; padding:13px 0; border:none; border-radius:10px; background:linear-gradient(90deg,#2563eb,#0ea5e9); color:#fff; font-size:15px; font-weight:800; cursor:pointer;">${mode === 'roadmap' ? 'ロードマップへ' : 'もう1試合'}</button>
           <button id="res-home-btn" style="flex:1; padding:13px 0; border:1px solid #475569; border-radius:10px; background:rgba(30,41,59,0.9); color:#e2e8f0; font-size:15px; font-weight:800; cursor:pointer;">ホームへ</button>
