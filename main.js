@@ -1,11 +1,5 @@
 // =========================================================
-// main.js（完全版：画面揺れゼロ・滑らかドリブル・3大フェイント・起動コード付き）
-// ・ダブルタッチ（DASH進行方向フリック → 左スティック進行方向フリック）
-// ・チョップタッチ（DASH長押し中 → 左スティックフリック）
-// ・シュートキャンセル（シュートチャージ中 → 左スティックフリック）
-// ・体の向きによるシュート角度ペナルティ
-// ・守備ダッシュ慣性
-// ・滑らか・体ごと運ぶドリブル（画面揺れ原因のsin波を完全削除）
+// main.js（完全版：ブリッツカーブ物理連動・画面揺れゼロ・滑らかドリブル・3大フェイント）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -19,13 +13,13 @@ window.MATCH_CONFIG = window.MATCH_CONFIG || {
 };
 
 const GameApp = {
-  state: 'menu', // 'menu' | 'playing' | 'goal_pause' | 'setpiece' | 'result'
+  state: 'menu',
   homePlayers: [],
   awayPlayers: [],
   allPlayers: [],
   activePlayer: null,
   passTargetPlayer: null,
-  ball: { x: 0, y: 0.22, z: 0, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0, owner: null, inGoalNet: false, kickIgnoreTimer: 0, lastKicker: null, lowScreamer: false },
+  ball: { x: 0, y: 0.22, z: 0, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0, owner: null, inGoalNet: false, kickIgnoreTimer: 0, lastKicker: null, lowScreamer: false, isBlitz: false, blitzTimer: 0 },
 
   scoreHome: 0,
   scoreAway: 0,
@@ -800,6 +794,12 @@ const GameApp = {
         slideVx: 0,
         slideVz: 0,
         headerTimer: 0,
+        blitzKickTimer: 0,
+        diveTimer: 0,
+        diveDuration: 0.56,
+        diveDir: 1,
+        diveHeight: 0.45,
+        diveVz: 0,
         receiveTimer: 0,
         aiThinkTimer: 0.25,
         isMatchUp: false
@@ -847,6 +847,9 @@ const GameApp = {
       p.knockVx = 0;
       p.knockVz = 0;
       p.headerTimer = 0;
+      p.blitzKickTimer = 0;
+      p.diveTimer = 0;
+      p.diveVz = 0;
       p.receiveTimer = 0;
       p.isMatchUp = false;
       p.facingX = p.team === 'home' ? 1 : -1;
@@ -864,6 +867,8 @@ const GameApp = {
     this.ball.spinZ = 0;
     this.ball.inGoalNet = false;
     this.ball.lowScreamer = false;
+    this.ball.isBlitz = false;
+    this.ball.blitzTimer = 0;
     this.ball.kickIgnoreTimer = 0;
     this.autoSwitchTimer = 0;
     this.passTargetPlayer = null;
@@ -914,6 +919,8 @@ const GameApp = {
     this.ball.x = x; this.ball.y = window.PITCH_CONST.BALL_R; this.ball.z = z;
     this.ball.kickIgnoreTimer = 0;
     this.ball.lowScreamer = false;
+    this.ball.isBlitz = false;
+    this.ball.blitzTimer = 0;
     this.pendingAction = null;
     this.passTargetPlayer = null;
     this.resetCharge();
@@ -934,9 +941,7 @@ const GameApp = {
     this.ball.owner = kicker;
     this.ball.lastKicker = kicker;
 
-    if (team === 'home') {
-      this.activePlayer = kicker;
-    }
+    if (team === 'home') this.activePlayer = kicker;
 
     window.MatchHUD.showBanner(`${label}!`, 1.4, team === 'home' ? '#38bdf8' : '#f87171');
     if (window.SoundFX) window.SoundFX.playWhistle(false);
@@ -1038,24 +1043,34 @@ const GameApp = {
     const hasBlitzCurve = this.hasSkill(p, 'blitz_curve');
     const hasLowScreamer = this.hasSkill(p, 'low_screamer');
 
-    let targetZ = 0;
-    if (inp.z < -0.2) targetZ = -halfGW * 0.75;
-    else if (inp.z > 0.2) targetZ = halfGW * 0.75;
-    else targetZ = p.z >= 0 ? -halfGW * 0.72 : halfGW * 0.72;
+    // 右側(z>=0)なら左(-halfGW)を狙う／左側(z<0)なら右(+halfGW)を狙う
+    const sideSign = p.z >= 0 ? 1 : -1;
+    let targetZ = -sideSign * halfGW * 0.84;
+    if (inp.z < -0.25) targetZ = -halfGW * 0.84;
+    else if (inp.z > 0.25) targetZ = halfGW * 0.84;
 
+    // 目の前にDFがいるか（フリーか）を判定
+    const foes = p.team === 'home' ? this.awayPlayers : this.homePlayers;
+    let nearestDefDist = 999;
+    for (let i = 0; i < foes.length; i++) {
+      const f = foes[i];
+      if (f.role === 'gk') continue;
+      const d = Math.hypot(f.x - p.x, f.z - p.z);
+      if (d < nearestDefDist) nearestDefDist = d;
+    }
+    const pressure = Math.max(0, Math.min(1, (6.0 - nearestDefDist) / 4.5));
+
+    // 体の向き（少し内側ほど入りやすい）
     const gdx = goalX - p.x;
     const gdz = targetZ - p.z;
     const gDist = Math.max(0.1, Math.hypot(gdx, gdz));
     const facingDot = (p.facingX * gdx + p.facingZ * gdz) / gDist;
-    let bodyPowerMult = 1.0;
-    if (facingDot < 0.0) {
-      bodyPowerMult = 0.52;
-      targetZ += (Math.random() - 0.5) * 6.5;
-    } else if (facingDot < 0.45) {
-      bodyPowerMult = 0.80;
-      targetZ += (Math.random() - 0.5) * 2.2;
-    }
 
+    // シュート数値（kickSpeedが高いほどカーブしやすく枠内に収まりやすい）
+    const baseKick = p.phys ? p.phys.kickSpeed : 38;
+    const shotStatFactor = Math.max(0.82, Math.min(1.28, baseKick / 38.0));
+
+    let bodyPowerMult = 1.0;
     let curve = 0;
     let topSpin = 0.45 + pw * 0.35;
     let isBlitz = false;
@@ -1064,22 +1079,16 @@ const GameApp = {
     if (isCurve) {
       if (hasBlitzCurve) {
         isBlitz = true;
-        if (p.z >= 0) {
-          targetZ = halfGW * 0.44;
-          curve = -(1.95 + pw * 1.15);
-        } else {
-          targetZ = -halfGW * 0.44;
-          curve = (1.95 + pw * 1.15);
-        }
-        topSpin = 0.75 + pw * 0.42;
+        p.blitzKickTimer = 0.42;
+
+        const outAnglePenalty = Math.max(0, 0.55 - facingDot) * 2.0;
+        targetZ = (-sideSign * halfGW * 0.90) + (sideSign * (pressure * 1.25 + outAnglePenalty));
+
+        curve = -sideSign * (0.78 + pw * 0.42) * shotStatFactor;
+        topSpin = (1.35 + pw * 0.55 - pressure * 0.22) * shotStatFactor;
       } else {
-        if (p.z >= 0) {
-          targetZ = halfGW * 0.52;
-          curve = -(0.65 + pw * 0.45);
-        } else {
-          targetZ = -halfGW * 0.52;
-          curve = (0.65 + pw * 0.45);
-        }
+        targetZ = -sideSign * halfGW * 0.72 + sideSign * pressure * 0.9;
+        curve = -sideSign * (0.42 + pw * 0.24) * shotStatFactor;
         topSpin = 0.65 + pw * 0.35;
       }
     } else if (hasLowScreamer) {
@@ -1087,22 +1096,22 @@ const GameApp = {
       topSpin = 0.1;
       curve = 0;
     } else if (Math.abs(p.z) > 6) {
-      curve = p.z > 0 ? -0.35 : 0.35;
+      curve = p.z > 0 ? -0.32 : 0.32;
     }
 
-    const baseKick = p.phys ? p.phys.kickSpeed : 38;
+    if (facingDot < 0.0) bodyPowerMult = 0.55;
+    else if (facingDot < 0.45) bodyPowerMult = 0.82;
+
     const rawSpeed = isBlitz
-      ? baseKick * (1.18 + pw * 0.62)
+      ? baseKick * (1.14 + pw * 0.54)
       : (isLow
         ? baseKick * (1.30 + pw * 0.80)
         : (isCurve ? baseKick * (1.02 + pw * 0.50) : baseKick * (1.12 + pw * 0.78)));
     const shootSpeed = rawSpeed * bodyPowerMult;
 
     const loftY = isBlitz
-      ? (5.2 + pw * 3.8)
-      : (isLow
-        ? 0.16
-        : (isCurve ? (2.6 + pw * 2.4) : (2.2 + pw * 3.2)));
+      ? (3.9 + pw * 2.4 + pressure * 0.65 + Math.max(0, 0.45 - facingDot) * 1.3)
+      : (isLow ? 0.16 : (isCurve ? (2.6 + pw * 2.4) : (2.2 + pw * 3.2)));
 
     this.ball.lastKicker = p;
     window.PhysicsEngine.kickBall(this.ball, p, goalX, targetZ, {
@@ -1110,7 +1119,8 @@ const GameApp = {
       loftY,
       curve,
       topSpin,
-      lowScreamer: isLow
+      lowScreamer: isLow,
+      isBlitz
     });
     if (window.SoundFX) window.SoundFX.playKick(isLow ? 1.0 : (0.85 + pw * 0.25));
   },
@@ -1164,7 +1174,6 @@ const GameApp = {
     }
   },
 
-  // ★滑らか・体ごと運ぶドリブル（画面揺れ・ブルブル震えなし）
   updateBallAttachment() {
     const owner = this.ball.owner;
     if (!owner) return;
@@ -1234,12 +1243,12 @@ const GameApp = {
       this.ball.lastKicker = closest;
       this.ball.vx = 0; this.ball.vy = 0; this.ball.vz = 0;
       this.ball.lowScreamer = false;
+      this.ball.isBlitz = false;
+      this.ball.blitzTimer = 0;
       this.passTargetPlayer = null;
       if (closest.team === 'home') {
         this.activePlayer = closest;
-        if (this.pendingAction) {
-          this.executePendingAction(closest);
-        }
+        if (this.pendingAction) this.executePendingAction(closest);
       } else {
         this.pendingAction = null;
       }
