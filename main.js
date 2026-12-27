@@ -1,5 +1,5 @@
 // =========================================================
-// main.js（完全版：ブリッツカーブ物理連動・画面揺れゼロ・滑らかドリブル・3大フェイント）
+// main.js（大型アプデ：特殊スキル完全封印・滑らかドリブル・3大フェイント）
 // =========================================================
 
 window.MATCH_CONFIG = window.MATCH_CONFIG || {
@@ -62,11 +62,9 @@ const GameApp = {
 
   pendingAction: null,
 
+  // ★大型アプデ：特殊スキルを一旦封印（復活させたい時はこの return false; を消すだけ）
   hasSkill(player, skillName) {
-    if (window.AITactics && typeof window.AITactics.hasSkill === 'function') {
-      return window.AITactics.hasSkill(player, skillName);
-    }
-    return !!(player && Array.isArray(player.skills) && player.skills.includes(skillName));
+    return false;
   },
 
   init() {
@@ -1043,13 +1041,11 @@ const GameApp = {
     const hasBlitzCurve = this.hasSkill(p, 'blitz_curve');
     const hasLowScreamer = this.hasSkill(p, 'low_screamer');
 
-    // 右側(z>=0)なら左(-halfGW)を狙う／左側(z<0)なら右(+halfGW)を狙う
     const sideSign = p.z >= 0 ? 1 : -1;
     let targetZ = -sideSign * halfGW * 0.84;
     if (inp.z < -0.25) targetZ = -halfGW * 0.84;
     else if (inp.z > 0.25) targetZ = halfGW * 0.84;
 
-    // 目の前にDFがいるか（フリーか）を判定
     const foes = p.team === 'home' ? this.awayPlayers : this.homePlayers;
     let nearestDefDist = 999;
     for (let i = 0; i < foes.length; i++) {
@@ -1060,13 +1056,11 @@ const GameApp = {
     }
     const pressure = Math.max(0, Math.min(1, (6.0 - nearestDefDist) / 4.5));
 
-    // 体の向き（少し内側ほど入りやすい）
     const gdx = goalX - p.x;
     const gdz = targetZ - p.z;
     const gDist = Math.max(0.1, Math.hypot(gdx, gdz));
     const facingDot = (p.facingX * gdx + p.facingZ * gdz) / gDist;
 
-    // シュート数値（kickSpeedが高いほどカーブしやすく枠内に収まりやすい）
     const baseKick = p.phys ? p.phys.kickSpeed : 38;
     const shotStatFactor = Math.max(0.82, Math.min(1.28, baseKick / 38.0));
 
