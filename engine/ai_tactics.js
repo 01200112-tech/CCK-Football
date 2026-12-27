@@ -1,5 +1,6 @@
 // =========================================================
-// engine/ai_tactics.js（守備AIの質・徹底強化版）
+// engine/ai_tactics.js（大型アプデ：守備AI強化＆特殊スキル封印版）
+// ・特殊スキルを一旦封印（hasSkill が常に false を返す）
 // ・「全員ボールを追う」を解消：1人目だけプレス、他はマンマーク＆パスコース遮断
 // ・Home味方AI / Away敵AI の両方に同じ高品質な守備ロジック（カバーシャドウ）を搭載
 // ・GK本格ダイビングセーブ＆立ち位置の駆け引きを維持
@@ -14,11 +15,8 @@ window.AITactics = {
     return Math.hypot(bx - ax, bz - az);
   },
 
+  // ★大型アプデ：特殊スキルを一旦封印（復活させたい時は下の return false; を消すだけ）
   hasSkill(player, skillName) {
-    if (!player || !Array.isArray(player.skills)) return false;
-    if (player.skills.includes(skillName)) return true;
-    if (skillName === 'bullet_head' && player.skills.includes('aerial_king')) return true;
-    if (skillName === 'edge_cross' && player.skills.includes('pinpoint_cross')) return true;
     return false;
   },
 
@@ -40,31 +38,21 @@ window.AITactics = {
   },
 
   getEffectiveDribbleShield(owner, allOpponents) {
-    let shield = (owner && owner.phys && owner.phys.dribbleShield) ? owner.phys.dribbleShield : 1.0;
-    if (this.hasSkill(owner, 'momentum_dribble') && this.isInOpponentPenaltyBox(owner)) {
-      shield *= 1.45;
-    }
-    if (this.hasSkill(owner, 'magnet_feet') && Array.isArray(allOpponents)) {
-      const nearby = this.countNearbyOpponents(owner, allOpponents, 7.0);
-      if (nearby >= 1) shield *= 1 + Math.min(3, nearby) * 0.28;
-    }
-    return shield;
+    return (owner && owner.phys && owner.phys.dribbleShield) ? owner.phys.dribbleShield : 1.0;
   },
 
   applyStealKnockback(attacker, victim) {
     if (!victim) return;
-    const isPower = this.hasSkill(attacker, 'power_tackle');
     const dx = victim.x - attacker.x;
     const dz = victim.z - attacker.z;
     const d = Math.max(0.01, Math.hypot(dx, dz));
     const nx = dx / d;
     const nz = dz / d;
 
-    const pushSpd = isPower ? 16.5 : 7.8;
-    victim.fallTimer = isPower ? 0.95 : 0.50;
-    victim.stealCooldown = isPower ? 1.55 : 1.15;
-    victim.knockVx = nx * pushSpd;
-    victim.knockVz = nz * pushSpd;
+    victim.fallTimer = 0.50;
+    victim.stealCooldown = 1.15;
+    victim.knockVx = nx * 7.8;
+    victim.knockVz = nz * 7.8;
     victim.vx = victim.knockVx;
     victim.vz = victim.knockVz;
   },
@@ -196,17 +184,14 @@ window.AITactics = {
   // ★マーク相手につきつつ、ボール保持者からのパスコースを切る目標座標を計算
   getMarkAndCutLanePos(opp, carrier, ownGoalX, standOff = 2.4) {
     const P = window.PITCH_CONST;
-    // 1. 相手と自陣ゴールの間（ゴール側）のベクトル
     const gx = ownGoalX - opp.x;
     const gz = 0 - opp.z;
     const gLen = Math.max(1, Math.hypot(gx, gz));
 
-    // 2. 相手とボール保持者（パス出し手）の間のベクトル
     const bx = carrier.x - opp.x;
     const bz = carrier.z - opp.z;
     const bLen = Math.max(1, Math.hypot(bx, bz));
 
-    // ゴール側ケア 55% + パスコース遮断 45% の合成位置に立つ
     const blendX = (gx / gLen) * 0.55 + (bx / bLen) * 0.45;
     const blendZ = (gz / gLen) * 0.55 + (bz / bLen) * 0.45;
     const bl = Math.max(0.1, Math.hypot(blendX, blendZ));
@@ -267,7 +252,7 @@ window.AITactics = {
         p.diveTimer = 0.56;
         p.diveDuration = 0.56;
         p.diveHeight = this.clamp((predY - 0.3) / 2.6, 0.0, 1.0);
-        const diveSpd = Math.min(11.5, Math.max(5.8, Math.abs(zGap) * 2.1)) * (ball.isBlitz ? 0.86 : 1.0);
+        const diveSpd = Math.min(11.5, Math.max(5.8, Math.abs(zGap) * 2.1));
         p.diveVz = p.diveDir * diveSpd;
         return;
       }
@@ -358,8 +343,7 @@ window.AITactics = {
     } else {
       const accel = p.phys ? p.phys.accelRate : 13.5;
       const hasBallNow = ball && ball.owner === p;
-      const isMomentum = hasBallNow && this.hasSkill(p, 'momentum_dribble') && this.isInOpponentPenaltyBox(p);
-      const dribbleAccelMult = isMomentum ? 1.55 : (hasBallNow ? 1.18 : 1.0);
+      const dribbleAccelMult = hasBallNow ? 1.18 : 1.0;
       const lerp = Math.min(1, accel * dribbleAccelMult * dt);
       p.vx += (targetVx - p.vx) * lerp;
       p.vz += (targetVz - p.vz) * lerp;
@@ -391,13 +375,11 @@ window.AITactics = {
     const oppLineX = this.getOpponentDefensiveLineX(awayPlayers, 1);
 
     const nonGkHome = homePlayers.filter(p => p.role !== 'gk' && p !== activePlayer);
-    // ボールホルダーへ「行けそうな人（一番近く14m以内）」1人だけを選ぶ
     const closestHelper = !hasBallTeam ? this.getClosestPlayer(nonGkHome, ball.x, ball.z) : null;
     const pressHelper = (closestHelper && Math.hypot(ball.x - closestHelper.x, ball.z - closestHelper.z) < 14.5)
       ? closestHelper
       : null;
 
-    // 他の選手は全員重複なしで相手をマンマークしつつパスコースを切る
     const markDefenders = !hasBallTeam ? nonGkHome.filter(p => p !== pressHelper) : [];
     const markMap = !hasBallTeam ? this.assignDefensiveMarks(markDefenders, awayPlayers, ball, -P.HALF_W) : new Map();
 
@@ -476,16 +458,13 @@ window.AITactics = {
           tz = p.baseZ;
         }
       } else {
-        // 守備時
         const carrier = owner || ball;
         if (p === pressHelper) {
-          // 1人目プレス：ボールと自陣ゴールの間に体を入れながら寄せる
           tx = ball.x - 1.2;
           tz = ball.z;
           p.isMatchUp = Math.hypot(ball.x - p.x, ball.z - p.z) < 5.5;
           runMult = 1.18;
         } else if (markMap.has(p)) {
-          // 他はマンマーク＋パスコース遮断（カバーシャドウ）
           const opp = markMap.get(p);
           const standOff = (r === 'cb' || r === 'lb' || r === 'lsb' || r === 'rb' || r === 'rsb') ? 2.2 : 2.8;
           const pos = this.getMarkAndCutLanePos(opp, carrier, -P.HALF_W, standOff);
@@ -493,7 +472,6 @@ window.AITactics = {
           tz = pos.z;
           runMult = 1.16;
         } else {
-          // 余った選手はバイタルエリアのボール寄り中央を埋める
           tx = this.clamp(ball.x - 8, -P.HALF_W + 14, 10);
           tz = p.baseZ * 0.35 + ball.z * 0.50;
           runMult = 1.12;
@@ -545,7 +523,6 @@ window.AITactics = {
       ? closestChaser
       : null;
 
-    // 敵AIもボールホルダー以外全員に重複なしでマンマーク＋パスコース遮断！
     const awayMarkDefenders = !cpuHasBall ? fieldAway.filter(p => p !== chaser) : [];
     const awayMarkMap = !cpuHasBall ? this.assignDefensiveMarks(awayMarkDefenders, homePlayers, ball, P.HALF_W) : new Map();
 
@@ -580,17 +557,14 @@ window.AITactics = {
           ball.lastKicker = p;
           const cornerSign = (p.z > 2) ? -1 : (p.z < -2 ? 1 : (Math.random() < 0.5 ? -1 : 1));
           const targetZ = cornerSign * P.GOAL_W * (0.37 + Math.random() * 0.10);
-          const isLow = this.hasSkill(p, 'low_screamer');
-          const isBlitz = this.hasSkill(p, 'blitz_curve');
-          const shotSpd = (isLow ? 50 : (goalDist < 15 ? 44 : 42)) * Math.min(1.12, boost);
-          if (isBlitz) p.blitzKickTimer = 0.42;
+          const shotSpd = (goalDist < 15 ? 44 : 42) * Math.min(1.12, boost);
           window.PhysicsEngine.kickBall(ball, p, -P.HALF_W, targetZ, {
             speed: shotSpd,
-            loftY: isLow ? 0.18 : (isBlitz ? 3.8 : (goalDist < 15 ? 1.1 : 1.7)),
-            curve: isBlitz ? cornerSign * -0.95 : cornerSign * -0.32,
-            topSpin: isBlitz ? 1.25 : 0.1,
-            lowScreamer: isLow,
-            isBlitz
+            loftY: goalDist < 15 ? 1.1 : 1.7,
+            curve: cornerSign * -0.32,
+            topSpin: 0.1,
+            lowScreamer: false,
+            isBlitz: false
           });
           if (window.SoundFX) window.SoundFX.playKick(0.95);
           continue;
@@ -613,13 +587,12 @@ window.AITactics = {
 
             if (dist > 20 || (Math.abs(p.z) > 15 && p.x < 10)) {
               const g = (window.PHYSICS_CONST && window.PHYSICS_CONST.GRAVITY) ? window.PHYSICS_CONST.GRAVITY : 13.2;
-              const isEdge = this.hasSkill(p, 'edge_cross');
-              const loftY = isEdge ? 4.8 : (4.4 + Math.random() * 2.0);
+              const loftY = 4.4 + Math.random() * 2.0;
               const flightTime = Math.max(0.50, (2 * loftY) / g);
               const tx = mate.x + mate.vx * Math.min(0.45, flightTime * 0.4) + jitterX;
               const tz = mate.z + mate.vz * Math.min(0.45, flightTime * 0.4) + jitterZ;
               const spd = this.clamp((Math.hypot(tx - p.x, tz - p.z) / flightTime) * 0.96, 16, 40);
-              window.PhysicsEngine.kickBall(ball, p, tx, tz, { speed: spd, loftY, topSpin: isEdge ? 1.45 : 0 });
+              window.PhysicsEngine.kickBall(ball, p, tx, tz, { speed: spd, loftY, topSpin: 0 });
               if (window.SoundFX) window.SoundFX.playKick(0.85);
             } else {
               window.PhysicsEngine.kickBall(ball, p, mate.x + mate.vx * 0.32 + jitterX, mate.z + mate.vz * 0.32 + jitterZ, { speed: 32, loftY: 0.3 });
@@ -639,13 +612,11 @@ window.AITactics = {
           }
         }
         const d = Math.max(0.1, Math.hypot(dx, dz));
-        const isMomentum = this.hasSkill(p, 'momentum_dribble') && this.isInOpponentPenaltyBox(p);
-        const dribbleMult = isMomentum ? 1.24 : (nearestOpp > 6.5 ? 1.12 : 1.00);
+        const dribbleMult = nearestOpp > 6.5 ? 1.12 : 1.00;
         this.steerPlayer(p, (dx / d) * dribbleSpd * dribbleMult, (dz / d) * dribbleSpd * dribbleMult, dt, ball, homePlayers);
         continue;
       }
 
-      // 守備時：1人目プレス役
       if (p === chaser) {
         const dx = ball.x - p.x;
         const dz = ball.z - p.z;
@@ -702,7 +673,6 @@ window.AITactics = {
           tz = p.baseZ + ball.z * 0.15;
         }
       } else {
-        // 守備時：マンマーク＋パスコース遮断（カバーシャドウ）
         const carrier = ball.owner || ball;
         if (awayMarkMap.has(p)) {
           const opp = awayMarkMap.get(p);
