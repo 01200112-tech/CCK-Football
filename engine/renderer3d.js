@@ -1,9 +1,10 @@
 // =========================================================
-// engine/renderer3d.js（画面揺れゼロ・体ごとドリブル前傾対応版）
+// engine/renderer3d.js（エフェクトなし・GKダイビングセーブ＆ブリッツ蹴りモーション版）
 // ・カメラはボール保持者がいる時オーナー座標を追従（揺れ・酔い防止）
 // ・ゴール付近のカメラズーム切替を滑らかに補間
 // ・移動速度に応じて上半身が自然に前傾する「体ごとドリブル」表現
-// ・身長差強調・ヘディングジャンプ高度連動・パス先ターゲットリング
+// ・GKダイビングセーブモーション（横っ飛び・腕の伸び・高さ連動）
+// ・ブリッツカーブの蹴り込み（体の捻り）モーション
 // =========================================================
 
 window.Renderer3D = {
@@ -13,7 +14,6 @@ window.Renderer3D = {
   ballMesh: null,
   cursorMesh: null,
   passTargetMesh: null,
-  headerEffects: [],
   playerMeshes: new Map(),
 
   init(containerId = 'game-canvas-wrap') {
@@ -224,55 +224,6 @@ window.Renderer3D = {
     this.scene.add(this.passTargetMesh);
   },
 
-  spawnHeaderEffect(x, y, z) {
-    if (!this.scene) return;
-    const geo = new THREE.RingGeometry(0.28, 0.52, 24);
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xfef08a,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.95
-    });
-    const ring = new THREE.Mesh(geo, mat);
-    ring.position.set(x, Math.max(1.8, y), z);
-    ring.lookAt(this.camera ? this.camera.position : new THREE.Vector3(0, 30, 46));
-    this.scene.add(ring);
-
-    const flashGeo = new THREE.SphereGeometry(0.42, 12, 12);
-    const flashMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.9
-    });
-    const flash = new THREE.Mesh(flashGeo, flashMat);
-    flash.position.set(x, Math.max(1.8, y), z);
-    this.scene.add(flash);
-
-    this.headerEffects.push({ ring, flash, life: 0.42, maxLife: 0.42 });
-  },
-
-  updateHeaderEffects(dt) {
-    for (let i = this.headerEffects.length - 1; i >= 0; i--) {
-      const fx = this.headerEffects[i];
-      fx.life -= dt;
-      const t = 1 - Math.max(0, fx.life / fx.maxLife);
-      const scale = 1.0 + t * 3.8;
-      fx.ring.scale.set(scale, scale, 1);
-      fx.ring.material.opacity = Math.max(0, 0.95 * (1 - t));
-      if (this.camera) fx.ring.lookAt(this.camera.position);
-
-      const fScale = 1.0 + t * 1.4;
-      fx.flash.scale.set(fScale, fScale, fScale);
-      fx.flash.material.opacity = Math.max(0, 0.9 * (1 - t * 1.6));
-
-      if (fx.life <= 0) {
-        this.scene.remove(fx.ring);
-        this.scene.remove(fx.flash);
-        this.headerEffects.splice(i, 1);
-      }
-    }
-  },
-
   getKitColors(player) {
     if (player.role === 'gk') {
       return player.team === 'home'
@@ -391,6 +342,30 @@ window.Renderer3D = {
 
     const { leftArm, rightArm, leftLeg, rightLeg } = mesh.userData;
 
+    // ★GK本格ダイビングセーブモーション
+    if (p.diveTimer > 0) {
+      const dur = p.diveDuration || 0.56;
+      const progress = 1.0 - Math.max(0, Math.min(1, p.diveTimer / dur));
+      const arc = Math.sin(progress * Math.PI);
+      const dir = p.diveDir || 1;
+      const diveH = (p.diveHeight !== undefined ? p.diveHeight : 0.45);
+
+      // ゴール正面を向いたまま横へ倒れ込んで跳ぶ
+      mesh.rotation.y = p.team === 'home' ? Math.PI / 2 : -Math.PI / 2;
+      mesh.rotation.x = 0.08 * arc;
+      mesh.rotation.z = -dir * 1.38 * Math.min(1, progress * 2.2);
+      mesh.position.y = Math.max(0.28, arc * (0.65 + diveH * 1.05));
+
+      // 両腕を飛ぶ方向へ真っ直ぐ伸ばす
+      leftArm.rotation.x = -2.45 * arc;
+      rightArm.rotation.x = -2.45 * arc;
+      leftLeg.rotation.x = 0.25 * arc;
+      rightLeg.rotation.x = -0.20 * arc;
+      return;
+    }
+
+    mesh.rotation.z = 0;
+
     if (p.slideTimer > 0) {
       mesh.rotation.x = -0.82;
       mesh.position.y = 0.22;
@@ -407,16 +382,23 @@ window.Renderer3D = {
       rightArm.rotation.x = -1.2;
       leftLeg.rotation.x = -0.45;
       rightLeg.rotation.x = 0.35;
-      if (!p._headerFxSpawned) {
-        p._headerFxSpawned = true;
-        this.spawnHeaderEffect(p.x, mesh.position.y + 1.85, p.z);
-      }
       return;
-    } else {
-      p._headerFxSpawned = false;
     }
 
-    // ★走る速さに合わせて上半身を自然に前傾（体ごとドリブルしている感）
+    // ★ブリッツカーブ蹴り込みモーション（体の捻り＋振り抜き）
+    if (p.blitzKickTimer > 0) {
+      const progress = 1.0 - Math.max(0, Math.min(1, p.blitzKickTimer / 0.42));
+      const swing = Math.sin(progress * Math.PI);
+      mesh.rotation.y += swing * 0.42;
+      mesh.rotation.x = 0.22 * swing;
+      rightLeg.rotation.x = -1.05 * swing;
+      leftLeg.rotation.x = 0.35 * swing;
+      leftArm.rotation.x = -0.75 * swing;
+      rightArm.rotation.x = 0.55 * swing;
+      return;
+    }
+
+    // 走る速さに合わせて上半身を自然に前傾（体ごとドリブルしている感）
     const spd = Math.hypot(p.vx || 0, p.vz || 0);
     const targetLean = spd > 0.35 ? Math.min(0.24, spd * 0.022) : 0;
     mesh.rotation.x += (targetLean - mesh.rotation.x) * 0.18;
@@ -472,15 +454,13 @@ window.Renderer3D = {
     this.passTargetMesh.scale.set(pulse, pulse, 1);
   },
 
-  // ★画面揺れゼロの滑らかカメラ
+  // 画面揺れゼロの滑らかカメラ
   updateCamera(ball, dt) {
     if (!this.camera) return;
 
-    // 誰かがボールを持っている時は、ボールの細かい揺れではなく「持ち主の座標」を追う
     const focusX = ball.owner ? ball.owner.x : ball.x;
     const focusZ = ball.owner ? ball.owner.z : ball.z;
 
-    // ゴール前のズーム切替を「段差なし」で滑らかに補間
     const goalBlend = Math.max(0, Math.min(1, (Math.abs(focusX) - 28) / 18));
     const camHeight = 29.5 - goalBlend * 6.5;
     const camDistZ = 45.0 - goalBlend * 9.0;
@@ -504,7 +484,6 @@ window.Renderer3D = {
     for (let i = 0; i < players.length; i++) {
       this.updatePlayerVisual(players[i]);
     }
-    this.updateHeaderEffects(dt);
     this.updateBallVisual(ball, dt);
     this.updateCursor(activePlayer, timeSec);
     this.updatePassTarget(passTargetPlayer, timeSec);
