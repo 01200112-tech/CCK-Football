@@ -109,14 +109,15 @@
       background: rgba(14, 165, 233, 0.82); font-size: 11px;
       transform: scale(1.15);
     }
-    #btn-shoot {
+    /* ★ダッシュとシュートを入れ替え */
+    #btn-dash {
       width: 80px; height: 80px; right: 4px; bottom: 22px;
-      background: rgba(239, 68, 68, 0.86); font-size: 14px;
+      background: rgba(234, 179, 8, 0.86); color: #0f172a; font-size: 14px;
       transform: scale(1.15);
     }
-    #btn-dash {
+    #btn-shoot {
       width: 62px; height: 62px; right: 2px; top: 0;
-      background: rgba(234, 179, 8, 0.82); color: #0f172a; font-size: 12px;
+      background: rgba(239, 68, 68, 0.84); font-size: 11px;
       transform: scale(1.15);
     }
     #btn-pass.pressed, #btn-through.pressed, #btn-shoot.pressed, #btn-dash.pressed {
@@ -160,14 +161,14 @@
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 
-<!-- 1. データ層 -->
+  <!-- 1. データ層 -->
   <script src="data/players.js"></script>
   <script src="data/game_data.js?v=2"></script>
   <script src="data/formations.js"></script>
 
   <!-- 2. エンジン層 -->
   <script src="engine/physics3d.js"></script>
-  <script src="engine/ai_tactics.js?v=2"></script>
+  <script src="engine/ai_tactics.js?v=3"></script>
   <script src="engine/renderer3d.js?v=2"></script>
   <script src="engine/audio.js"></script>
 
@@ -176,5 +177,6 @@
   <script src="ui/menu.js?v=2"></script>
 
   <!-- 4. メイン統合ループ -->
-  <script src="main.js?v=2"></script>
+  <script src="main.js?v=3"></script>
+</body>
 </html>
